@@ -1677,29 +1677,74 @@ select:focus-visible,
 }
 
 /* ---------- profile pane ----------
-   Quiet stat tiles + range chips + two-column tops + listening clock.
-   Token-only surfaces (surface-2/stroke/txt/dim/faint/signal/skel);
-   motion is opacity/background-color at the theme duration, no keyframes. */
+   Stat tiles + genre chips + tops lists + listening clock. Token-only
+   surfaces (surface-2/stroke/txt/dim/faint/signal/skel); motion is
+   opacity/background-color at the theme duration, no keyframes.
 
-.profile-tiles {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin: 8px 0;
+   Section rhythm: the sticky header owns the space on both sides of its
+   row (8px above, 8px below) and the blocks between headers carry no
+   margin, so header-to-content and content-to-header read as one step.
+   Before this the pane ran a 9.4px gap under a header against a 16px gap
+   above the next one. Only the block directions are set here: the later
+   sticky rule owns margin-inline so the header bar keeps its full-bleed
+   background. */
+.pane[data-pane="profile"] .profile-subhead {
+  margin-top: var(--sp-2);
+  margin-bottom: var(--sp-2);
 }
 
-.profile-tile {
+.pane[data-pane="profile"] .listening-clocks,
+.pane[data-pane="profile"] .empty-sub {
+  margin-block: 0;
+}
+
+/* Eight tiles, three per row, one gutter, one padding. minmax(0, 1fr)
+   states the track floor instead of leaving it to the tile's min-width,
+   so a long genre name can never widen a column. The value is one nowrap
+   line, so a live count cannot change the row height either. dl/dt/dd
+   keeps each label next to its value in the reading order while the grid
+   rows put the value on top. Every value is the same size and every tile
+   the same height, so the eight cards read as one aligned block; the word
+   values step down by weight, not by size. */
+.profile-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+  margin: 0;
+}
+
+.profile-stat {
+  display: grid;
+  grid-template-rows: auto auto;
+  gap: var(--sp-1);
+  min-width: 0;
+  padding: var(--sp-2);
   background: var(--surface-2);
   border: 1px solid var(--stroke);
   border-radius: var(--r-sm);
-  padding: 8px 10px;
-  min-width: 0;
 }
 
-.profile-tile .num {
-  font-size: var(--fs-title);
+.profile-stat dt {
+  grid-row: 2;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-stat dd {
+  grid-row: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: clamp(15px, 5.4cqw, 18px);
   font-weight: 600;
-  letter-spacing: -0.01em;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--txt);
   white-space: nowrap;
@@ -1707,29 +1752,60 @@ select:focus-visible,
   text-overflow: ellipsis;
 }
 
-.profile-tile .lbl {
-  font-size: 11px;
-  color: var(--faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-top: 1px;
+/* Word values (top genre, peak hour) carry a count's measure at a lighter
+   weight: they are context beside the counts, not another headline. */
+.profile-stat-word dd {
+  font-weight: 500;
+  letter-spacing: -0.01em;
 }
 
+/* A dash placeholder is not a count. Muted, so an absent value never
+   reads as a small real one. */
+.profile-stat[data-empty] dd {
+  color: var(--faint);
+}
+
+/* Genre strip: one quiet chip per ranked genre, count in the label tone so
+   the name reads first. */
 .profile-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 2px 0 8px;
-}
-
-.profile-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px 12px;
+  gap: var(--sp-1);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.profile-chip {
+  display: inline-block;
+  max-width: 100%;
+  padding: 3px var(--sp-2);
+  background: var(--surface-2);
+  border: 1px solid var(--stroke-soft);
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  color: var(--txt);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-chip-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+
+/* No genre data is a one-line note, not a section-filling headline: the
+   four list empty states below own their sections. */
+.profile-empty {
+  padding: var(--sp-3) var(--sp-2);
+}
+
+.profile-empty .empty-title {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--dim);
 }
 
 .profile-thumb {
@@ -1896,6 +1972,12 @@ select:focus-visible,
   .profile-thumb {
     width: 28px;
     height: 28px;
+  }
+  /* Stat tiles drop to two columns once the pane's content box is at most
+     330px (pane width 332 with its 1px borders); the 340px default keeps
+     three columns. Three tiles at that width ellipsize values, two fit. */
+  .profile-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .vol {
     width: 56px;

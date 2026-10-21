@@ -16,6 +16,7 @@ import {
   trimStoreToCap,
 } from "./history";
 import type { HistoryPlay } from "./history";
+import { deriveStats } from "./profile";
 
 const T1 = 1719792000000; // 2024-07-01T00:00:00.000Z
 const T2 = 1719795600000; // 2024-07-01T01:00:00.000Z
@@ -229,6 +230,97 @@ describe("parseExtendedHistory", () => {
     );
     expect(plays.map((p) => p.uri)).toEqual(["spotify:track:new", "spotify:track:old"]);
     expect(plays[0].playedAt).toBe(T3);
+  });
+});
+
+describe("artist resolution (Rust parity)", () => {
+  it("falls through an empty artists array to the album artist", () => {
+    const { plays } = parseExtendedHistory(
+      [endsong({ artists: [], master_metadata_album_artist_name: "Album Label" })],
+      NOW,
+    );
+    expect(plays[0].artists).toBe("Album Label");
+  });
+
+  it("treats blank and non-string artists values as absent", () => {
+    const blank = parseExtendedHistory(
+      [endsong({ artists: "   ", master_metadata_album_artist_name: "Album Label" })],
+      NOW,
+    );
+    expect(blank.plays[0].artists).toBe("Album Label");
+    const nonString = parseExtendedHistory(
+      [endsong({ artists: 42, master_metadata_album_artist_name: "Album Label" })],
+      NOW,
+    );
+    expect(nonString.plays[0].artists).toBe("Album Label");
+  });
+
+  it("keeps performers ahead of the album artist in the normal case", () => {
+    const { plays } = parseExtendedHistory(
+      [
+        endsong({
+          artists: ["Performer One", "Performer Two"],
+          master_metadata_album_artist_name: "Album Label",
+        }),
+      ],
+      NOW,
+    );
+    expect(plays[0].artists).toBe("Performer One, Performer Two");
+  });
+
+  it("counts the album-artist fallback once in uniqueArtists", () => {
+    const { plays } = parseExtendedHistory(
+      [
+        endsong({ spotify_track_uri: "spotify:track:one", artists: [], master_metadata_album_artist_name: "Album Label" }),
+        endsong({
+          spotify_track_uri: "spotify:track:two",
+          ts: "2024-07-01T01:00:00.000Z",
+          artists: [],
+          master_metadata_album_artist_name: "Album Label",
+        }),
+      ],
+      NOW,
+    );
+    expect(deriveStats(plays).uniqueArtists).toBe(1);
+  });
+});
+
+describe("genre key contract (Rust parity)", () => {
+  it("keeps a lone Genre key on imported and stored rows", () => {
+    const { plays } = parseExtendedHistory([endsong({ Genre: ["rock"] })], NOW);
+    expect(plays).toHaveLength(1);
+    expect(plays[0].genres).toEqual(["rock"]);
+
+    const stored = mergeHistory([], [{ uri: "spotify:track:g1", playedAt: T1, Genre: ["rock"] }]);
+    expect(stored.plays).toHaveLength(1);
+    expect(stored.plays[0].genres).toEqual(["rock"]);
+  });
+
+  it("falls through an absent genres value to genre (Rust parity)", () => {
+    const absent: unknown[] = [null, [], "", 42, {}];
+    for (const genres of absent) {
+      const { plays } = parseExtendedHistory([endsong({ genres, genre: "rock" })], NOW);
+      expect(plays).toHaveLength(1);
+      expect(plays[0].genres).toEqual(["rock"]);
+    }
+  });
+
+  it("keeps the existing genres array and lone genre string working", () => {
+    const listed = parseExtendedHistory([endsong({ genres: ["rock", "indie"] })], NOW);
+    expect(listed.plays[0].genres).toEqual(["rock", "indie"]);
+
+    const lone = parseExtendedHistory([endsong({ genre: "rock" })], NOW);
+    expect(lone.plays[0].genres).toEqual(["rock"]);
+
+    const stored = mergeHistory(
+      [],
+      [
+        { uri: "spotify:track:g2", playedAt: T1, genres: ["indie"] },
+        { uri: "spotify:track:g3", playedAt: T2, genre: "pop" },
+      ],
+    );
+    expect(stored.plays.find((p) => p.uri === "spotify:track:g2")?.genres).toEqual(["indie"]);
+    expect(stored.plays.find((p) => p.uri === "spotify:track:g3")?.genres).toEqual(["pop"]);
   });
 });
 

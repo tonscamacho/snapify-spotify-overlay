@@ -6,12 +6,14 @@ import {
   bucketListeningClocks,
   deriveStats,
   deriveTopGenres,
-  deriveTopGenresRanked,
+  genresFromRanks,
   parseRecentPlays,
   parseTopArtists,
   parseTopTracks,
   rangeHonestyNote,
   rangeStartForRange,
+  rankArtistsByStreams,
+  STREAM_GENRE_TOP_ARTISTS,
   toApiTimeRange,
   type ProfileArtist,
 } from "../lib/profile";
@@ -25,7 +27,7 @@ import {
   type HistoryStore,
   type ImportCounts,
 } from "../lib/history";
-import type { ClockBucket, ProfileRange, QueueItem, RecentPlay, TopGenre, UserProfile } from "../lib/types";
+import type { ClockBucket, ProfileRange, QueueItem, RecentPlay, UserProfile } from "../lib/types";
 import { formatMs } from "../lib/lrc";
 import { LikePlusIcon, PlayIcon } from "./icons";
 import ListeningClocks from "./ListeningClocks";
@@ -65,6 +67,18 @@ interface AlbumEntry {
  *  shows the top 10; albums mine the top 50 so the strip is not a copy
  *  of the songs list. */
 const ALBUM_WINDOW = 50;
+
+/** Top-artists fetch depth. Every genre path (stored tags, stream
+ *  weights, and the API-only fallback) joins history against these
+ *  carriers, so the window matches STREAM_GENRE_TOP_ARTISTS: fetching
+ *  only the displayed 10 starves the join whenever the heard artists
+ *  fall outside it, and the strip collapses to "No genres yet."
+ *  despite listening history. The grid still shows TOP_ARTISTS_SHOWN. */
+const TOP_ARTISTS_WINDOW = STREAM_GENRE_TOP_ARTISTS;
+
+/** Top-artists grid rows. The pane fetches TOP_ARTISTS_WINDOW carriers
+ *  for genres but renders the top 10, matching the Top songs list. */
+const TOP_ARTISTS_SHOWN = 10;
 
 /** Lifetime threshold where the pane switches from the exact local
  *  slice (full store + recents in memory, precise for tests/small
@@ -129,42 +143,6 @@ function coerceAggregates(raw: unknown): HistoryAggregates | null {
     peakHour: Math.min(23, Math.max(0, Math.floor(num(r["peakHour"])))),
     artistRanks,
   };
-}
-
-/** Stream-weighted genres from Rust artist ranks + fetched top artists.
- *  Mirrors `deriveStreamGenres` but reads precomputed ranks (no full
- *  slice needed), so 350k lifetimes still surface what was heard. */
-function genresFromRanks(
-  ranks: { artist: string; streams: number }[],
-  artists: ProfileArtist[],
-): TopGenre[] {
-  const lookup = new Map<string, string[]>();
-  for (const a of artists) {
-    const key = a.name.trim().toLowerCase();
-    if (key === "") continue;
-    const prev = lookup.get(key);
-    if (prev) {
-      for (const g of a.genres) {
-        if (typeof g === "string" && g.trim() !== "" && !prev.includes(g)) prev.push(g);
-      }
-    } else {
-      lookup.set(key, [...a.genres]);
-    }
-  }
-  const counts = new Map<string, number>();
-  for (const rank of ranks) {
-    const genres = lookup.get(rank.artist.trim().toLowerCase());
-    if (!genres) continue;
-    for (const g of genres) {
-      const genre = g.trim().toLowerCase();
-      if (genre === "") continue;
-      counts.set(genre, (counts.get(genre) ?? 0) + rank.streams);
-    }
-  }
-  return [...counts.entries()]
-    .map(([genre, count]): TopGenre => ({ genre, count }))
-    .sort((x, y) => y.count - x.count || (x.genre < y.genre ? -1 : x.genre > y.genre ? 1 : 0))
-    .slice(0, 5);
 }
 
 /** Recent-streams render page. The store holds lifetime truth uncapped
@@ -284,7 +262,15 @@ export default function ProfilePane(p: Props) {
   // on this exact path; lifetimes over AGGREGATE_THRESHOLD switch to
   // Rust aggregates + cursor pages (never the full array). Never throws.
   const [store, setStore] = useState<HistoryStore>(() => emptyStore());
-  const [aggregates, setAggregates] = useState<HistoryAggregates | null>(null);
+  // Aggregates are keyed by the range they describe: a result from a
+  // previous chip must never paint under the new one. `data` is null while
+  // a refetch is in flight and `error` names a failed refetch.
+  const [rangeAggregates, setRangeAggregates] = useState<{
+    range: ProfileRange;
+    data: HistoryAggregates | null;
+    error: string | null;
+  } | null>(null);
+  const [aggregatesNonce, setAggregatesNonce] = useState(0);
   const [useAggregates, setUseAggregates] = useState(false);
   const [pageItems, setPageItems] = useState<HistoryPlay[]>([]);
   const [pageCursor, setPageCursor] = useState<string | null>(null);
@@ -372,7 +358,7 @@ export default function ProfilePane(p: Props) {
     async (r: ProfileRange, gen: number) => {
       setArtists((s) => ({ ...s, loading: true }));
       try {
-        const items = parseTopArtists(await api.top("artists", 10, 0, toApiTimeRange(r)));
+        const items = parseTopArtists(await api.top("artists", TOP_ARTISTS_WINDOW, 0, toApiTimeRange(r)));
         if (gen !== genRef.current) return;
         setArtists({ items, error: null, loading: false });
       } catch (e) {
@@ -452,7 +438,9 @@ export default function ProfilePane(p: Props) {
         if (!live) return;
         agg = coerceAggregates(raw);
         if (agg) {
-          setAggregates(agg);
+          // Mount asks for the lifetime window (start: null), so the result
+          // is only valid while "lifetime" is the selected chip.
+          setRangeAggregates({ range: "lifetime", data: agg, error: null });
           if (agg.hasImported) setHasImported(true);
           if (raw && typeof raw === "object") {
             const imported = (raw as Record<string, unknown>)["importedRanges"];
@@ -517,6 +505,9 @@ export default function ProfilePane(p: Props) {
   useEffect(() => {
     if (!useAggregates) return;
     let live = true;
+    // Mark the selected range as loading immediately so the first render
+    // after a chip switch cannot show the previous range's aggregate.
+    setRangeAggregates({ range, data: null, error: null });
     const t = window.setTimeout(() => {
       void (async () => {
         const now = Date.now();
@@ -526,11 +517,14 @@ export default function ProfilePane(p: Props) {
           if (!live) return;
           const agg = coerceAggregates(raw);
           if (agg) {
-            setAggregates(agg);
+            setRangeAggregates({ range, data: agg, error: null });
             if (agg.hasImported) setHasImported(true);
+          } else {
+            setRangeAggregates({ range, data: null, error: "History stats unavailable." });
           }
-        } catch {
-          // Aggregates never break the pane.
+        } catch (e) {
+          if (!live) return;
+          setRangeAggregates({ range, data: null, error: messageOf(e) });
         }
         try {
           const page = await invoke<unknown>("get_history_page", {
@@ -556,7 +550,7 @@ export default function ProfilePane(p: Props) {
       live = false;
       window.clearTimeout(t);
     };
-  }, [range, useAggregates]);
+  }, [range, useAggregates, aggregatesNonce]);
 
   // Range effect: debounce the commit, then refetch the three tops
   // windows concurrently. Each window keeps its own error state so one
@@ -588,6 +582,7 @@ export default function ProfilePane(p: Props) {
     () => void fetchAlbums(rangeRef.current, ++genRef.current),
     [fetchAlbums],
   );
+  const retryAggregates = useCallback(() => setAggregatesNonce((n) => n + 1), []);
 
   const changeRange = useCallback(
     (r: ProfileRange) => {
@@ -679,12 +674,15 @@ export default function ProfilePane(p: Props) {
         if (raw && typeof raw === "object") {
           const agg = coerceAggregates(raw);
           if (agg) {
-            setAggregates(agg);
+            setRangeAggregates({ range: "lifetime", data: agg, error: null });
             if (agg.hasImported) setHasImported(true);
             // Cross the threshold mid-session (e.g. the 191k import):
             // switch to aggregates + first page and stop holding the array.
             if (agg.total > AGGREGATE_THRESHOLD) {
               setUseAggregates(true);
+              // The lifetime result above only covers the lifetime chip.
+              // Any other selected range needs its own aggregate round.
+              if (rangeRef.current !== "lifetime") setAggregatesNonce((n) => n + 1);
               const now = Date.now();
               const start = rangeStartForRange(rangeRef.current, now);
               try {
@@ -772,48 +770,70 @@ export default function ProfilePane(p: Props) {
     () => sliced.slice(0, recentLimit),
     [sliced, recentLimit],
   );
+  // Displayed aggregates must belong to the selected chip. A result from
+  // another range is treated as absent, so a switch shows the loading
+  // state instead of the previous window's numbers.
+  const aggregatesForRange =
+    useAggregates && rangeAggregates !== null && rangeAggregates.range === range
+      ? rangeAggregates.data
+      : null;
+  const aggregatesError =
+    useAggregates && rangeAggregates !== null && rangeAggregates.range === range
+      ? rangeAggregates.error
+      : null;
+  const aggregatesStatus: "local" | "ready" | "loading" | "error" = !useAggregates
+    ? "local"
+    : aggregatesForRange !== null
+      ? "ready"
+      : aggregatesError !== null
+        ? "error"
+        : "loading";
   // Stats/clocks/genres: exact local slice for small libraries; Rust
   // per-range aggregates (same 30s/skipped-long/dedupe rules) for
   // lifetimes over the threshold — no full array in memory.
   const stats = useMemo(() => {
-    if (useAggregates && aggregates) {
+    if (aggregatesForRange) {
       return {
-        plays: aggregates.total,
-        minutes: aggregates.minutes,
-        hours: aggregates.hours,
-        uniqueTracks: aggregates.uniqueTracks,
-        uniqueArtists: aggregates.uniqueArtists,
-        uniqueAlbums: aggregates.uniqueAlbums,
+        plays: aggregatesForRange.total,
+        minutes: aggregatesForRange.minutes,
+        hours: aggregatesForRange.hours,
+        uniqueTracks: aggregatesForRange.uniqueTracks,
+        uniqueArtists: aggregatesForRange.uniqueArtists,
+        uniqueAlbums: aggregatesForRange.uniqueAlbums,
       };
     }
     return deriveStats(sliced);
-  }, [useAggregates, aggregates, sliced]);
-  // Most-streamed genres: the slice ranks artists by counted streams and
-  // joins genres from the fetched top artists, so an import (or a thin
-  // tops window) still surfaces what was actually heard. Without a match
-  // this falls back to the plain top-artists count; the strip stays empty
-  // only when no genre data exists anywhere. Large lifetimes join the
-  // precomputed Rust ranks instead of scanning the slice.
+  }, [aggregatesForRange, sliced]);
+  // Most-streamed genres: both data paths run the same join
+  // (`genresFromRanks`) over stream-ranked top-50 artists — Rust's
+  // precomputed ranks for large stores, `rankArtistsByStreams` over the
+  // slice otherwise — so the 51st artist's genre never counts and the
+  // branches agree. When the fetched artist list yields no genre, the
+  // join reads the row tags the caller has (the range page for large
+  // stores, the slice otherwise); the API count is the last resort.
   const genres = useMemo(() => {
-    if (useAggregates && aggregates) {
-      const weighted = genresFromRanks(aggregates.artistRanks, artists.items);
-      if (weighted.length > 0) return weighted;
-      return deriveTopGenres(artists.items);
-    }
-    return deriveTopGenresRanked({ plays: sliced, artists: artists.items });
-  }, [useAggregates, aggregates, sliced, artists.items]);
+    const weighted =
+      aggregatesForRange
+        ? genresFromRanks(aggregatesForRange.artistRanks, artists.items, pageItems)
+        : genresFromRanks(
+            rankArtistsByStreams(sliced, STREAM_GENRE_TOP_ARTISTS),
+            artists.items,
+            sliced,
+          );
+    return weighted.length > 0 ? weighted : deriveTopGenres(artists.items);
+  }, [aggregatesForRange, sliced, pageItems, artists.items]);
   const clocks = useMemo(() => {
-    if (useAggregates && aggregates) return aggregates.clocks;
+    if (aggregatesForRange) return aggregatesForRange.clocks;
     return bucketListeningClocks(sliced);
-  }, [useAggregates, aggregates, sliced]);
+  }, [aggregatesForRange, sliced]);
   const peakHour = useMemo(() => {
-    if (useAggregates && aggregates) return aggregates.peakHour;
+    if (aggregatesForRange) return aggregatesForRange.peakHour;
     let best = 0;
     for (let h = 1; h < 24; h += 1) {
       if (clocks[h].plays > clocks[best].plays) best = h;
     }
     return best;
-  }, [useAggregates, aggregates, clocks]);
+  }, [aggregatesForRange, clocks]);
 
   // Next-page loader for large lifetimes: cursor paging appends the next
   // 100 rows without ever holding the full store (render stays ≤~1k).
@@ -945,56 +965,100 @@ export default function ProfilePane(p: Props) {
       )}
 
       <div className="pane-subhead profile-subhead">Stats</div>
-      <div className="profile-tiles">
-        <div className="profile-tile">
-          <div className="num">{`${stats.plays} stream${stats.plays === 1 ? "" : "s"}`}</div>
-          <div className="lbl">Streams</div>
+      {aggregatesStatus === "error" && aggregatesError !== null && (
+        <div className="throttled-note" role="status">
+          <span>{`Range stats unavailable — ${aggregatesError}`}</span>
+          <button className="btn sm" onClick={retryAggregates}>
+            Retry
+          </button>
         </div>
-        <div className="profile-tile">
-          <div className="num">{stats.minutes}</div>
-          <div className="lbl">Minutes</div>
-        </div>
-        <div className="profile-tile">
-          <div className="num">{stats.hours}</div>
-          <div className="lbl">Hours</div>
-        </div>
-        <div className="profile-tile">
-          <div className="num">{stats.uniqueTracks}</div>
-          <div className="lbl">Tracks</div>
-        </div>
-        <div className="profile-tile">
-          <div className="num">{stats.uniqueArtists}</div>
-          <div className="lbl">Artists</div>
-        </div>
-        <div className="profile-tile">
-          <div className="num">{stats.uniqueAlbums}</div>
-          <div className="lbl">Albums</div>
-        </div>
-        <div className="profile-tile">
-          <div className="num">{topGenre ?? "—"}</div>
-          <div className="lbl">Top genre</div>
-        </div>
-        <div className="profile-tile">
-          <div className="num">{stats.plays > 0 ? formatPeakHour(peakHour) : "—"}</div>
-          <div className="lbl">Peak hour</div>
-        </div>
-      </div>
+      )}
+      {aggregatesStatus === "loading" ? (
+        skeletons("Loading stats")
+      ) : aggregatesStatus === "error" ? null : (
+        <dl className="profile-stats">
+          <div className="profile-stat">
+            <dt>Streams</dt>
+            <dd>{`${stats.plays} stream${stats.plays === 1 ? "" : "s"}`}</dd>
+          </div>
+          <div className="profile-stat">
+            <dt>Minutes</dt>
+            <dd>{stats.minutes}</dd>
+          </div>
+          <div className="profile-stat">
+            <dt>Hours</dt>
+            <dd>{stats.hours}</dd>
+          </div>
+          <div className="profile-stat">
+            <dt>Tracks</dt>
+            <dd>{stats.uniqueTracks}</dd>
+          </div>
+          <div className="profile-stat">
+            <dt>Artists</dt>
+            <dd>{stats.uniqueArtists}</dd>
+          </div>
+          <div className="profile-stat">
+            <dt>Albums</dt>
+            <dd>{stats.uniqueAlbums}</dd>
+          </div>
+          <div
+            className="profile-stat profile-stat-word"
+            data-empty={topGenre === null ? "empty" : undefined}
+          >
+            <dt>Top genre</dt>
+            <dd>{topGenre ?? "—"}</dd>
+          </div>
+          <div
+            className="profile-stat profile-stat-word"
+            data-empty={stats.plays > 0 ? undefined : "empty"}
+          >
+            <dt>Peak hour</dt>
+            <dd>{stats.plays > 0 ? formatPeakHour(peakHour) : "—"}</dd>
+          </div>
+        </dl>
+      )}
 
       <div className="pane-subhead profile-subhead">Top genres</div>
-      {genres.length > 0 ? (
-        <div className="profile-chips">
-          {genres.map((g) => (
-            <span key={g.genre} className="profile-chip">
-              {`${g.genre} · ${g.count}`}
-            </span>
-          ))}
+      {aggregatesStatus === "loading" ? (
+        skeletons("Loading genres")
+      ) : aggregatesStatus === "error" ? (
+        <div className="empty profile-empty" role="status">
+          <div className="empty-title">Genres unavailable</div>
+          <button className="btn sm" aria-label="Retry genres" onClick={retryAggregates}>
+            Retry
+          </button>
         </div>
+      ) : genres.length > 0 ? (
+        <ul className="profile-chips">
+          {genres.map((g) => (
+            <li key={g.genre} className="profile-chip">
+              {g.genre}
+              <span className="profile-chip-count">{` · ${g.count}`}</span>
+            </li>
+          ))}
+        </ul>
+      ) : artists.error !== null ? (
+        <div className="empty profile-empty" role="status">
+          <div className="empty-title">Genres unavailable</div>
+          <div className="empty-sub">{artists.error}</div>
+          <button className="btn sm" aria-label="Retry genres" onClick={retryArtists}>
+            Retry
+          </button>
+        </div>
+      ) : artists.loading ? (
+        skeletons("Loading genres")
       ) : (
-        !artists.loading && <div className="dim">No genres yet.</div>
+        <div className="empty profile-empty">
+          <div className="empty-title">No genres yet.</div>
+        </div>
       )}
 
       <div className="pane-subhead profile-subhead">Listening clocks</div>
-      <ListeningClocks buckets={clocks} />
+      {aggregatesStatus === "loading" ? (
+        skeletons("Loading listening clocks")
+      ) : aggregatesStatus === "error" ? null : (
+        <ListeningClocks buckets={clocks} />
+      )}
 
       <div className="pane-subhead profile-subhead">Top songs</div>
       {renderThrottle(songs.error, retrySongs)}
@@ -1042,7 +1106,7 @@ export default function ProfilePane(p: Props) {
       {renderThrottle(artists.error, retryArtists)}
       {artists.items.length > 0 ? (
         <ol className="queue">
-          {artists.items.map((a) => (
+          {artists.items.slice(0, TOP_ARTISTS_SHOWN).map((a) => (
             <li className="q" key={`pa-${a.id}`} title={a.uri}>
               <span className="browse-thumb profile-thumb" aria-hidden="true">
                 {a.image ? <img src={a.image} alt="" loading="lazy" decoding="async" /> : null}

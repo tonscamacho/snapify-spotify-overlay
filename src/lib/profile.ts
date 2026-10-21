@@ -271,11 +271,14 @@ function isCountedPlay(p: HistoryPlay): boolean {
 }
 
 /** Aggregate stats over recent plays. Artist counts split the joined
- *  display string, so one `A, B` row credits both artists. Albums count
- *  distinct `albumName` values (imported rows only). Only the 30s floor
- *  plus the track-uri gate filter; skipped-long rows count. Pure.
- *  Single derivation site: Rust `history_aggregates` mirrors these
- *  exact rules over the full normalized store. */
+ *  display string, so one `A, B` row credits both artists. Both the artist
+ *  and the album key fold to lowercase, so `Radiohead` and `radiohead` count
+ *  as one artist and `rankArtistsByStreams` (which also folds) agrees with
+ *  this count instead of reporting a different artist total for the same
+ *  slice. Albums count distinct `albumName` values (imported rows only).
+ *  Only the 30s floor plus the track-uri gate filter; skipped-long rows
+ *  count. Pure. Single derivation site: Rust `history_aggregates` mirrors
+ *  these exact rules over the full normalized store. */
 export function deriveStats(plays: HistoryPlay[]): ProfileStats {
   const tracks = new Set<string>();
   const artists = new Set<string>();
@@ -288,7 +291,7 @@ export function deriveStats(plays: HistoryPlay[]): ProfileStats {
     tracks.add(p.trackId);
     for (const part of p.artists.split(",")) {
       const name = part.trim();
-      if (name !== "") artists.add(name);
+      if (name !== "") artists.add(name.toLowerCase());
     }
     const album = typeof p.albumName === "string" ? p.albumName.trim() : "";
     if (album !== "") albums.add(album.toLowerCase());
@@ -381,19 +384,9 @@ export function rankArtistsByStreams(
     .slice(0, cap);
 }
 
-/** Stream-weighted genres: the slice's most-streamed artists (see
- *  `rankArtistsByStreams`) join their genres from the fetched top
- *  artists by name, and each genre weighs the streams of the artists
- *  carrying it. Sorted by weight desc with an alphabetical
- *  tie-break, capped at `TOP_GENRE_CAP`. Returns [] when no ranked
- *  artist matches fetched genre data — the caller falls back to
- *  `deriveTopGenres`. Pure. */
-export function deriveStreamGenres(args: {
-  plays: HistoryPlay[];
-  artists: ProfileArtist[];
-  topN?: number;
-}): TopGenre[] {
-  const { plays, artists } = args;
+/** Lowercased artist name -> that artist's genres. Duplicate spellings
+ *  merge into the first-seen list instead of shadowing it. Pure. */
+export function genreLookup(artists: ProfileArtist[]): Map<string, string[]> {
   const lookup = new Map<string, string[]>();
   for (const a of artists) {
     const key = a.name.trim().toLowerCase();
@@ -407,35 +400,54 @@ export function deriveStreamGenres(args: {
       lookup.set(key, [...a.genres]);
     }
   }
+  return lookup;
+}
+
+/** The one stream-weighted genre join, shared by the local slice and the
+ *  Rust-aggregate path. `ranks` are stream-ranked desc — the top
+ *  `STREAM_GENRE_TOP_ARTISTS` of them (`rankArtistsByStreams` locally,
+ *  Rust's `artistRanks` for large stores), so the 51st artist's genre
+ *  never counts on either path. Each ranked artist credits every genre it
+ *  carries with its whole stream count; a joint `A, B` row therefore
+ *  credits each artist once, not the row's genre union once. When the
+ *  join produces no genre at all (no fetched genres, or no name match),
+ *  it falls back to the tags the caller's `rows` carry, once per counted
+ *  play — the enriched-import data a large store pages in. Sorted by
+ *  weight desc with an alphabetical tie-break, capped at `TOP_GENRE_CAP`;
+ *  [] when both sources are empty, and the pane then uses
+ *  `deriveTopGenres`. Pure. */
+export function genresFromRanks(
+  ranks: readonly ArtistStreamRank[],
+  artists: ProfileArtist[],
+  rows: HistoryPlay[] = [],
+): TopGenre[] {
+  const lookup = genreLookup(artists);
   const counts = new Map<string, number>();
-  for (const rank of rankArtistsByStreams(plays, args.topN ?? STREAM_GENRE_TOP_ARTISTS)) {
+  let joined = false;
+  for (const rank of ranks.slice(0, STREAM_GENRE_TOP_ARTISTS)) {
     const genres = lookup.get(rank.artist.trim().toLowerCase());
     if (!genres) continue;
     for (const g of genres) {
       const genre = g.trim().toLowerCase();
       if (genre === "") continue;
+      joined = true;
       counts.set(genre, (counts.get(genre) ?? 0) + rank.streams);
+    }
+  }
+  if (!joined) {
+    for (const p of rows) {
+      if (!isCountedPlay(p)) continue;
+      for (const g of p.genres ?? []) {
+        const genre = g.trim().toLowerCase();
+        if (genre === "") continue;
+        counts.set(genre, (counts.get(genre) ?? 0) + 1);
+      }
     }
   }
   return [...counts.entries()]
     .map(([genre, count]): TopGenre => ({ genre, count }))
     .sort((x, y) => y.count - x.count || (x.genre < y.genre ? -1 : x.genre > y.genre ? 1 : 0))
     .slice(0, TOP_GENRE_CAP);
-}
-
-/** Most-streamed genres with an API-only fallback. Imported history
- *  ranks the artists, so the strip follows actual listening; without
- *  an import the slice holds live recents only and the weights still
- *  apply. When nothing matches — tops failed, every top artist is
- *  genreless, or the slice is empty — this returns the plain
- *  `deriveTopGenres` count, and [] only when that is empty too. Pure. */
-export function deriveTopGenresRanked(args: {
-  plays: HistoryPlay[];
-  artists: ProfileArtist[];
-  topN?: number;
-}): TopGenre[] {
-  const weighted = deriveStreamGenres(args);
-  return weighted.length > 0 ? weighted : deriveTopGenres(args.artists);
 }
 
 /** Bucket plays into 24 local-hour buckets, index = hour. Always

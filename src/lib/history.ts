@@ -40,6 +40,13 @@ export interface HistoryPlay extends RecentPlay {
    *  Powers the Different-albums tile; absent on old rows and live
    *  recents (which carry no album in the store). */
   albumName?: string;
+  /** Per-listen genre tags. The Extended export and the recents endpoint
+   *  carry no genres, so only enriched rows (re-imports carrying `genres`/
+   *  `genre`/`Genre`, future endpoints) have them; the pane joins the
+   *  fetched top artists live rather than storing a guess, so these stay
+   *  absent on ordinary imports. Aggregations fold to lowercase, so raw
+   *  spelling is kept. */
+  genres?: string[];
   /** Origin of the row. Defaults to `api`. */
   source?: HistorySource;
 }
@@ -52,6 +59,7 @@ export interface ExtendedRow {
   trackName: string;
   artistName: string;
   albumName: string;
+  genres: string[];
   uri: string;
   skipped: boolean;
   reasonEnd: string | null;
@@ -111,6 +119,51 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 function asTrimmedString(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
+}
+
+/** First trimmed non-empty string among `keys`, else "". Mirrors Rust
+ *  `opt_str` in `src-tauri/src/history.rs`: non-strings and blank
+ *  values count as absent, so the next key gets a turn. */
+function firstNonEmptyString(v: Record<string, unknown>, keys: readonly string[]): string {
+  for (const key of keys) {
+    const s = asTrimmedString(v[key]);
+    if (s !== "") return s;
+  }
+  return "";
+}
+
+/** Normalize a genre list: keep trimmed non-empty strings, dedupe
+ *  case-insensitively keeping first-seen spelling. Accepts arrays and a
+ *  lone string; anything else reads as []. Aggregations fold to
+ *  lowercase, so raw spelling is preserved here. */
+export function normalizeGenres(v: unknown): string[] {
+  const raw = typeof v === "string" ? [v] : Array.isArray(v) ? v : [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const g of raw) {
+    if (typeof g !== "string") continue;
+    const t = g.trim();
+    if (t === "") continue;
+    const key = t.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+  }
+  return out;
+}
+
+/** Genre tags for an export row or a stored play: the first of `genres`,
+ *  `genre`, `Genre` that yields a tag. A null, empty array, blank string,
+ *  or non-string value counts as absent, so the next key is tried. The
+ *  key set and order are the contract with Rust `genres_of` in
+ *  `src-tauri/src/history.rs`, so an enriched row keeps its genres
+ *  whichever side parses it. */
+function genreValue(v: Record<string, unknown>): string[] {
+  for (const key of ["genres", "genre", "Genre"]) {
+    const genres = normalizeGenres(v[key]);
+    if (genres.length > 0) return genres;
+  }
+  return [];
 }
 
 function asFiniteNumber(v: unknown): number | null {
@@ -184,6 +237,53 @@ export function emptyStore(): HistoryStore {
   return { version: HISTORY_STORE_VERSION, plays: [], importedRanges: [] } satisfies HistoryStore;
 }
 
+/** Artist display string for one export row, most specific first.
+ *
+ *  stats.fm credits the artists who performed the track, not the label the
+ *  album is credited to. The export carries both: the numbered
+ *  `master_metadata_artist_name_N` fields and the newer
+ *  `master_metadata_album_artists` array hold the performers, while
+ *  `master_metadata_album_artist_name` holds a single album-level label.
+ *  A compilation credits its label to every track, so reading only the album
+ *  label collapses many performing artists onto one name and the
+ *  distinct-artist count undercounts. Prefer the performers, then fall back
+ *  to the album label, then the flat `artists`/`artistName` shapes, so a row
+ *  carrying only one of them still resolves to something. Never invents a
+ *  name: a row with no artist field at all stays empty and contributes no
+ *  artist to any stat. */
+function artistsOf(v: Record<string, unknown>): string {
+  const numbered: string[] = [];
+  for (let i = 1; i <= 10; i += 1) {
+    const name = asTrimmedString(v[`master_metadata_artist_name_${i}`]);
+    if (name === "") break;
+    if (!numbered.includes(name)) numbered.push(name);
+  }
+  if (numbered.length > 0) return numbered.join(", ");
+  const named = (raw: unknown): string[] => {
+    const out: string[] = [];
+    if (!Array.isArray(raw)) return out;
+    for (const a of raw) {
+      const n =
+        a && typeof a === "object"
+          ? asTrimmedString((a as Record<string, unknown>)["name"])
+          : asTrimmedString(a);
+      if (n !== "" && !out.includes(n)) out.push(n);
+    }
+    return out;
+  };
+  const list = named(v["master_metadata_album_artists"]);
+  if (list.length > 0) return list.join(", ");
+  const flat = named(v["artists"]);
+  if (flat.length > 0) return flat.join(", ");
+  // An empty array, blank string, or non-string here is unusable, not a
+  // value: fall through to the album label exactly like Rust `opt_str`.
+  return firstNonEmptyString(v, [
+    "artists",
+    "master_metadata_album_artist_name",
+    "artistName",
+  ]);
+}
+
 /** Allowlist one raw export entry. Accepts endsong rows and
  *  Streaming_History_Audio minimal rows; both use `ts`, `ms_played`,
  *  `master_metadata_*`, and `spotify_track_uri`. Unknown fields are
@@ -204,8 +304,11 @@ function parseExtendedRow(v: unknown): ExtendedRow | null {
     playedAt,
     msPlayed: ms,
     trackName: asTrimmedString(v["master_metadata_track_name"] ?? v["trackName"] ?? v["name"]) || "Unknown",
-    artistName: asTrimmedString(v["master_metadata_album_artist_name"] ?? v["artists"] ?? v["artistName"]),
+    artistName: artistsOf(v),
     albumName: asTrimmedString(v["master_metadata_album_album_name"] ?? v["albumName"]),
+    // The export carries no genres, but enriched rows (re-imports,
+    // future shapes) may; allowlisted so they survive the import.
+    genres: genreValue(v),
     uri,
     skipped,
     reasonEnd: reasonEnd === "" ? null : reasonEnd,
@@ -226,6 +329,7 @@ function rowToPlay(row: ExtendedRow): HistoryPlay {
     // them, but every derivation counts them (ms>=floor is the only gate).
     skipped: row.skipped,
     albumName: row.albumName,
+    ...(row.genres.length > 0 ? { genres: [...row.genres] } : {}),
     source: "imported" satisfies HistorySource,
   };
 }
@@ -296,6 +400,7 @@ function coercePlay(v: unknown): HistoryPlay | null {
   const skipped = v["skipped"] === true;
   const albumName = asTrimmedString(v["albumName"] ?? v["album"]);
   const source = v["source"] === "imported" ? ("imported" satisfies HistorySource) : ("api" satisfies HistorySource);
+  const genres = genreValue(v);
   return {
     trackId: asTrimmedString(v["trackId"]) || idFromUri(uri),
     trackName: asTrimmedString(v["trackName"]) || "Unknown",
@@ -307,6 +412,7 @@ function coercePlay(v: unknown): HistoryPlay | null {
     msPlayed,
     skipped,
     albumName: albumName === "" ? undefined : albumName,
+    ...(genres.length > 0 ? { genres } : {}),
     source,
   };
 }

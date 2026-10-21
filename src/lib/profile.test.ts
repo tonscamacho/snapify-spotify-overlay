@@ -3,9 +3,8 @@ import {
   bucketListeningClocks,
   DEFAULT_PROFILE_RANGE,
   deriveStats,
-  deriveStreamGenres,
   deriveTopGenres,
-  deriveTopGenresRanked,
+  genresFromRanks,
   isClientSlice,
   loadProfileRange,
   parseProfileRange,
@@ -394,7 +393,7 @@ describe("rankArtistsByStreams", () => {
   });
 });
 
-describe("deriveStreamGenres", () => {
+describe("genresFromRanks", () => {
   const fetched = [
     artist("a1", "Heavy Rotation", ["rock", "indie"]),
     artist("a2", "Rare Spin", ["jazz"]),
@@ -408,7 +407,7 @@ describe("deriveStreamGenres", () => {
       play("t3", 3000, { artists: "Heavy Rotation" }),
       play("t4", 4000, { artists: "Rare Spin" }),
     ];
-    expect(deriveStreamGenres({ plays, artists: fetched })).toEqual([
+    expect(genresFromRanks(rankArtistsByStreams(plays), fetched, plays)).toEqual([
       { genre: "indie", count: 3 },
       { genre: "rock", count: 3 },
       { genre: "jazz", count: 1 },
@@ -420,62 +419,32 @@ describe("deriveStreamGenres", () => {
       play("t1", 1000, { artists: "heavy rotation" }),
       play("t2", 2000, { artists: "Unknown Import Band" }),
     ];
-    const top = deriveStreamGenres({ plays, artists: fetched });
+    const top = genresFromRanks(rankArtistsByStreams(plays), fetched, plays);
     expect(top.map((g) => g.genre)).toEqual(["indie", "rock"]);
     expect(top.map((g) => g.genre)).not.toContain("jazz");
   });
 
-  it("returns [] when no ranked artist carries genre data", () => {
+  it("returns [] when neither ranks nor rows carry genre data", () => {
+    expect(genresFromRanks(rankArtistsByStreams([]), fetched)).toEqual([]);
     expect(
-      deriveStreamGenres({
-        plays: [play("t1", 1000, { artists: "Unknown Import Band" })],
-        artists: fetched,
-      }),
+      genresFromRanks(
+        rankArtistsByStreams([play("t1", 1000, { artists: "Unknown Import Band" })]),
+        fetched,
+      ),
     ).toEqual([]);
-    expect(deriveStreamGenres({ plays: [], artists: fetched })).toEqual([]);
-    expect(
-      deriveStreamGenres({ plays: [play("t1", 1000, { artists: "Heavy Rotation" })], artists: [] }),
-    ).toEqual([]);
-  });
-});
-
-describe("deriveTopGenresRanked", () => {
-  const fetched = [
-    artist("a1", "Heavy Rotation", ["rock"]),
-    artist("a2", "Rare Spin", ["jazz"]),
-  ];
-
-  it("prefers stream weights over the equal-count fallback", () => {
-    const plays = [
-      play("t1", 1000, { artists: "Heavy Rotation" }),
-      play("t2", 2000, { artists: "Heavy Rotation" }),
-      play("t3", 3000, { artists: "Rare Spin" }),
-    ];
-    expect(deriveTopGenresRanked({ plays, artists: fetched })).toEqual([
-      { genre: "rock", count: 2 },
-      { genre: "jazz", count: 1 },
-    ]);
+    expect(genresFromRanks([], [])).toEqual([]);
   });
 
-  it("falls back to the API-only count when history matches nothing", () => {
+  it("leaves the API-only count to the caller when the join is empty", () => {
+    // The pane composes the join with `deriveTopGenres`; this pins the
+    // seam it relies on.
     const plays = [play("t1", 1000, { artists: "Unknown Import Band" })];
-    expect(deriveTopGenresRanked({ plays, artists: fetched })).toEqual([
+    expect(genresFromRanks(rankArtistsByStreams(plays), fetched, plays)).toEqual([]);
+    expect(deriveTopGenres(fetched)).toEqual([
+      { genre: "indie", count: 1 },
       { genre: "jazz", count: 1 },
       { genre: "rock", count: 1 },
     ]);
-    expect(deriveTopGenresRanked({ plays: [], artists: fetched })).toEqual(
-      deriveTopGenres(fetched),
-    );
-  });
-
-  it("stays empty only when there is truly no genre data", () => {
-    expect(deriveTopGenresRanked({ plays: [], artists: [] })).toEqual([]);
-    expect(
-      deriveTopGenresRanked({
-        plays: [play("t1", 1000, { artists: "Nobody" })],
-        artists: [artist("a9", "Genreless", [])],
-      }),
-    ).toEqual([]);
   });
 });
 
