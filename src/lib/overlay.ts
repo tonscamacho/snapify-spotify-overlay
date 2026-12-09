@@ -11,6 +11,9 @@ interface OverlayRect {
 
 const SELECTORS = [
   "section.pane",
+  // Caption shield: dead top-right corner, inside interactive regions so
+  // clicks there cannot fall through to the window behind.
+  ".caption-shield",
   ".dock",
   // Edit-only notch: the collapsed dock pill. The transparent top-edge hover
   // strip (.notch-strip, 120x12, pointer-events:none in App.css) is

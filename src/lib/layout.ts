@@ -11,6 +11,34 @@ import type {
 const KEY = "snapify-layout-v3";
 export const SNAP_EDGE = 8;
 export const SNAP_ZONE = 16;
+/** Caption shield size in CSS px: the painted dead corner at the window
+ *  top-right. Rendered outside the uiScale zoom wrapper, so its painted
+ *  size is exactly this at every uiScale. The behind-window 3-button
+ *  caption cluster runs ~138x32, so the shield adds 16 px width and
+ *  12 px height of margin. */
+export const CAPTION_SHIELD_W = 154;
+export const CAPTION_SHIELD_H = 44;
+
+/** Supported uiScale range. Single source for the clamp and for the
+ *  caption-zone derivation below. */
+export const UI_SCALE_MIN = 0.85;
+export const UI_SCALE_MAX = 1.3;
+
+/** Logical caption-zone reserve (logical px) at the window top-right.
+ *  Panes live in logical coordinates under the zoom wrapper while the
+ *  shield paints at fixed CSS px outside it, so the reserve must cover
+ *  the shield at the smallest supported scale, where one logical px
+ *  paints fewest CSS px: ceil(154 / 0.85) = 182 wide, ceil(44 / 0.85) =
+ *  52 high. At larger scales the reserve is conservative (panes stand
+ *  a bit further from the corner than the painted shield needs). */
+export const CAPTION_ZONE_W = Math.ceil(CAPTION_SHIELD_W / UI_SCALE_MIN);
+export const CAPTION_ZONE_H = Math.ceil(CAPTION_SHIELD_H / UI_SCALE_MIN);
+
+/** True when a rect starting at x,y intrudes on the caption zone in an
+ *  area of the given width. Pure. */
+export function intersectsCaptionZone(x: number, y: number, w: number, areaW: number): boolean {
+  return x + w > areaW - CAPTION_ZONE_W && y < CAPTION_ZONE_H;
+}
 export const DEFAULT_OPACITY = 0.92;
 /** Global fallback floor for unknown pane types. */
 export const MIN_W = 240;
@@ -81,7 +109,7 @@ export function isCompactPane(w: number, h: number, type: PaneType): boolean {
 /** Clamp a uiScale into the supported 0.85–1.30 range. Pure. */
 export function clampUiScale(k: unknown): number {
   const n = typeof k === "number" && Number.isFinite(k) ? k : 1;
-  return Math.min(1.3, Math.max(0.85, n));
+  return Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, n));
 }
 
 /** Logical stage area for a CSS-pixel window at a uiScale. Layout state
@@ -231,8 +259,13 @@ export function defaultLayoutFor(areaW: number, areaH: number, uiScale = 1): Lay
     const cb = getCompactPaneMin("browse");
     const cp = getCompactPaneMin("player");
     const pw = Math.min(340, availW);
-    const ph = Math.min(170, Math.max(cp.h, eh - m * 2 - cb.h - m));
-    const by = m + ph + m;
+    const phRaw = Math.min(170, Math.max(cp.h, eh - m * 2 - cb.h - m));
+    // Mirror the full branch: a player intruding on the caption zone
+    // starts below it, funded from its height so its bottom (and the
+    // browse pane below) keeps the plain-stack position.
+    const py = intersectsCaptionZone(m, m, pw, ew) ? CAPTION_ZONE_H : m;
+    const ph = Math.max(0, phRaw - (py - m));
+    const by = py + ph + m;
     return {
       version: 3,
       preset: "compact",
@@ -241,7 +274,7 @@ export function defaultLayoutFor(areaW: number, areaH: number, uiScale = 1): Lay
           id: "player",
           type: "player",
           x: m,
-          y: m,
+          y: py,
           w: pw,
           h: Math.max(0, ph),
           opacity: DEFAULT_OPACITY,
@@ -276,7 +309,7 @@ export function defaultLayoutFor(areaW: number, areaH: number, uiScale = 1): Lay
         id: "lyrics",
         type: "lyrics",
         x: Math.max(0, W - lyricsW - 24),
-        y: 24,
+        y: CAPTION_ZONE_H,
         w: lyricsW,
         h: lyricsH,
         opacity: DEFAULT_OPACITY,
@@ -767,12 +800,20 @@ export function clampPaneToArea(
   const floorH = availH < full.h ? Math.min(cmin.h, Math.max(0, availH)) : full.h;
   const w = Math.min(Math.max(floorW, Math.round(p.w)), Math.max(floorW, availW));
   const h = Math.min(Math.max(floorH, Math.round(p.h)), Math.max(floorH, availH));
+  const x = Math.min(Math.max(0, Math.round(p.x)), Math.max(0, W - w));
+  let y = Math.min(Math.max(0, Math.round(p.y)), Math.max(0, H - h));
+  // Caption-zone reserve: a pane intruding on the top-right corner sits
+  // below the zone, unless the pane nearly fills the height (pushing it
+  // would overflow the south edge), where the plain clamp above stands.
+  if (intersectsCaptionZone(x, y, w, W) && H - h >= CAPTION_ZONE_H) {
+    y = CAPTION_ZONE_H;
+  }
   return {
     ...p,
     w,
     h,
-    x: Math.min(Math.max(0, Math.round(p.x)), Math.max(0, W - w)),
-    y: Math.min(Math.max(0, Math.round(p.y)), Math.max(0, H - h)),
+    x,
+    y,
   };
 }
 
@@ -840,6 +881,10 @@ export function snapMove(
     x = zone.at;
     if (zone.line !== null) v.push(zone.line);
   }
+  // A pane landing in the caption corner snaps its top to the zone
+  // bottom instead of the screen top.
+  const cornerX = intersectsCaptionZone(x, 0, moving.w, areaW);
+  if (cornerX) ys[0] = { at: CAPTION_ZONE_H };
   const sy = snapValue(moving.y, ys, SNAP_EDGE);
   let y = sy.at;
   const h: number[] = sy.line !== null ? [sy.line] : [];
@@ -850,6 +895,12 @@ export function snapMove(
     ], SNAP_ZONE);
     y = zone.at;
     if (zone.line !== null) h.push(zone.line);
+  }
+  if (cornerX && y < CAPTION_ZONE_H && areaH - moving.h >= CAPTION_ZONE_H) {
+    y = CAPTION_ZONE_H;
+    for (let i = 0; i < h.length; i++) {
+      if (h[i] < CAPTION_ZONE_H) h[i] = CAPTION_ZONE_H;
+    }
   }
   return { x: Math.max(0, x), y: Math.max(0, y), v, h };
 }
@@ -913,12 +964,27 @@ export function snapSize(
     }
   }
   if (edges.north) {
+    if (intersectsCaptionZone(x, 0, w, areaW)) topTargets[0] = { at: CAPTION_ZONE_H };
     const s = snapValue(y, topTargets, SNAP_EDGE);
     if (s.line !== null) {
       const bottom = y + hh;
       y = Math.min(s.at, bottom - min.h);
       hh = bottom - y;
       gh.push(s.line);
+    }
+  }
+  if (intersectsCaptionZone(x, y, w, areaW)) {
+    if (edges.north) {
+      const bottom = y + hh;
+      hh = Math.max(min.h, bottom - CAPTION_ZONE_H);
+      y = Math.max(CAPTION_ZONE_H, bottom - hh);
+    } else if (areaH - hh >= CAPTION_ZONE_H) {
+      y = CAPTION_ZONE_H;
+    }
+    if (y >= CAPTION_ZONE_H) {
+      for (let i = 0; i < gh.length; i++) {
+        if (gh[i] < CAPTION_ZONE_H) gh[i] = CAPTION_ZONE_H;
+      }
     }
   }
   return { x, y, w, h: hh, gv, gh };

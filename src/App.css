@@ -139,6 +139,21 @@ select:focus-visible,
   pointer-events: none;
 }
 
+/* Caption shield: .app-level dead corner over the behind-window caption
+   cluster. Paints above panes and snap guides (z-index 90) and below the
+   dock, hint chip, modal backdrop (200), notch (201), and toasts (300),
+   so edit-mode chrome at the top-right stays usable. Size comes from
+   CAPTION_SHIELD_W/H inline (layout.ts); outside the zoom wrapper the
+   painted size is constant at every uiScale. */
+.caption-shield {
+  position: absolute;
+  top: 0;
+  right: 0;
+  pointer-events: none;
+  background: var(--surface);
+  z-index: 100;
+}
+
 .pane {
   position: absolute;
   pointer-events: auto;
@@ -2831,6 +2846,20 @@ select:focus-visible,
 
 .app[data-stream="dimmed"] .stage {
   opacity: 0.18;
+}
+
+/* The shield is .app-level, outside the stage group, so the stage
+   opacity rules above never reach it. Hidden: remove it entirely so
+   stream capture stays clean (the whole stage is gone anyway, so the
+   behind-window glyphs showing through is the accepted trade). Dimmed:
+   keep it fully opaque, so the dead corner stays dead while the panes
+   ghost behind it. */
+.app[data-stream="hidden"] .caption-shield {
+  display: none;
+}
+
+.app[data-stream="dimmed"] .caption-shield {
+  opacity: 1;
 }
 
 /* Per-pane collapse toggle in the pane header. Always visible (not just

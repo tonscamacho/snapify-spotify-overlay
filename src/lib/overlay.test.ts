@@ -11,6 +11,7 @@ import {
   resetOverlayRegionDiff,
   setOverlayDragCover,
 } from "./overlay";
+import { CAPTION_SHIELD_H, CAPTION_SHIELD_W } from "./layout";
 
 const invokeMock = vi.mocked(invoke);
 
@@ -34,9 +35,13 @@ function fakeEl(rect: { left: number; top: number; width: number; height: number
   };
 }
 
-function installDom(opts: { paneRect?: { left: number; top: number; width: number; height: number } } = {}) {
+function installDom(opts: {
+  paneRect?: { left: number; top: number; width: number; height: number };
+  shieldRect?: { left: number; top: number; width: number; height: number };
+} = {}) {
   const seen: string[] = [];
   const paneRect = opts.paneRect ?? { left: 10, top: 10, width: 200, height: 100 };
+  const shieldRect = opts.shieldRect;
   (globalThis as unknown as Record<string, unknown>).HTMLElement ??= class {};
   (globalThis as unknown as Record<string, unknown>).getComputedStyle = () => ({
     display: "block",
@@ -57,6 +62,7 @@ function installDom(opts: { paneRect?: { left: number; top: number; width: numbe
   const querySelectorAll = vi.fn((sel: string) => {
     seen.push(sel);
     if (sel === "section.pane") return [fakeEl(paneRect)];
+    if (sel === ".caption-shield") return shieldRect ? [fakeEl(shieldRect)] : [];
     return [];
   });
   (globalThis as unknown as Record<string, unknown>).document = { querySelectorAll };
@@ -142,9 +148,22 @@ describe("overlay mode+regions sequencing (window-controls spill fix)", () => {
     expect(seen.some((s) => s.includes("notch-strip"))).toBe(false);
     // Interactive affordances that must stay clickable keep reporting.
     const joined = seen.join(" ");
-    for (const keep of ["section.pane", ".dock", ".modal", ".toast", ".hint-chip"]) {
+    for (const keep of ["section.pane", ".caption-shield", ".dock", ".modal", ".toast", ".hint-chip"]) {
       expect(joined).toContain(keep);
     }
+  });
+});
+
+describe("caption shield region", () => {
+  it("includes the shield rect in interactive regions alongside panes", async () => {
+    installDom({ shieldRect: { left: 1126, top: 0, width: CAPTION_SHIELD_W, height: CAPTION_SHIELD_H } });
+    resetOverlayRegionDiff();
+    invokeMock.mockClear();
+    await reportOverlayRegions();
+
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(regionsOf(0)).toContainEqual({ x: 1126, y: 0, w: CAPTION_SHIELD_W, h: CAPTION_SHIELD_H, radius: 0 });
+    expect(regionsOf(0)).toContainEqual({ x: 10, y: 10, w: 200, h: 100, radius: 0 });
   });
 });
 

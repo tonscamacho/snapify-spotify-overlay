@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  CAPTION_SHIELD_H,
+  CAPTION_SHIELD_W,
+  CAPTION_ZONE_H,
+  CAPTION_ZONE_W,
   clampLayoutToArea,
   clampPaneToArea,
   clearDockRow,
@@ -20,6 +24,7 @@ import {
   getPaneMin,
   healPanesForDock,
   healPanesForDockForWidth,
+  intersectsCaptionZone,
   isCompactPane,
   LAYOUT_UNDO_DEPTH,
   loadSceneLayout,
@@ -42,6 +47,7 @@ import {
   STREAM_HIDE_DELAY_MS,
   togglePaneCollapsed,
   togglePaneVisibility,
+  UI_SCALE_MIN,
 } from "./layout";
 import type { LayoutState, LayoutUndoEntry, PaneState, PaneType, SceneLayout } from "./types";
 
@@ -116,7 +122,7 @@ describe("defaultLayoutFor", () => {
       id: "lyrics",
       type: "lyrics",
       x: 1476,
-      y: 24,
+      y: CAPTION_ZONE_H,
       w: 420,
       h: 420,
     });
@@ -135,7 +141,12 @@ describe("defaultLayoutFor", () => {
     expect(l.preset).toBe("compact");
     expect(l.panes).toHaveLength(2);
     // Player on top, browse below, everything inside the 400x300 stage.
-    expect(l.panes[0]).toMatchObject({ id: "player", x: 8, y: 8, w: 340, h: 136 });
+    // Raw factory only: the player intrudes on the caption zone, so its
+    // y is funded from CAPTION_ZONE_H and its height gives back the
+    // offset (136 - 44 = 92), keeping the browse stack position. The
+    // boot-chain assertion below (nearest feasible small size) covers
+    // what clamp -> heal -> clamp does to this geometry.
+    expect(l.panes[0]).toMatchObject({ id: "player", x: 8, y: CAPTION_ZONE_H, w: 340, h: 92 });
     expect(l.panes[1]).toMatchObject({ id: "browse", x: 8, y: 152, w: 384, h: 140 });
     for (const pane of l.panes) {
       expect(pane.x + pane.w).toBeLessThanOrEqual(400);
@@ -148,7 +159,7 @@ describe("defaultLayoutFor", () => {
     // placed inside the logical stage instead of the CSS pixels.
     const l = defaultLayoutFor(1280, 800, 1.3);
     expect(l.preset).toBe("full");
-    expect(l.panes[0]).toMatchObject({ x: 540, y: 24, w: 420, h: 420 });
+    expect(l.panes[0]).toMatchObject({ x: 540, y: CAPTION_ZONE_H, w: 420, h: 420 });
     expect(l.panes[1]).toMatchObject({ x: 600, y: 361, w: 360, h: 230 });
   });
 
@@ -214,7 +225,7 @@ describe("clampLayoutToArea", () => {
       { ...pane({ x: 1440, y: 24, w: 420, h: 560 }), id: "profile", type: "profile" },
     ]);
     const out = clampLayoutToArea(l, 1920, 1080, 1.25);
-    expect(out.panes[0]).toMatchObject({ x: 1116, y: 24, w: 420, h: 560 });
+    expect(out.panes[0]).toMatchObject({ x: 1116, y: CAPTION_ZONE_H, w: 420, h: 560 });
     for (const p of out.panes) {
       expect(p.x + p.w).toBeLessThanOrEqual(1920 / 1.25);
       expect((p.x + p.w) * 1.25).toBeLessThanOrEqual(1920);
@@ -267,6 +278,18 @@ describe("snapMove", () => {
     const r = snapMove(pane({ x: 702, y: 250, w: 200, h: 100 }), [hidden], 1000, 800);
     expect(r.x).toBe(702);
     expect(r.v).toEqual([]);
+  });
+
+  it("snaps a corner pane to the caption-zone bottom, not the screen top", () => {
+    const r = snapMove(pane({ x: 800, y: 47, w: 200, h: 100 }), [], 1000, 800);
+    expect(r.x).toBe(800);
+    expect(r.y).toBe(CAPTION_ZONE_H);
+    expect(r.h).toEqual([CAPTION_ZONE_H]);
+  });
+
+  it("never leaves a corner pane under the zone even past the snap threshold", () => {
+    const r = snapMove(pane({ x: 800, y: 3, w: 200, h: 100 }), [], 1000, 800);
+    expect(r.y).toBe(CAPTION_ZONE_H);
   });
 });
 
@@ -363,6 +386,32 @@ describe("snapSize", () => {
     expect(r.gv).toEqual([500]);
   });
 
+  it("snaps a corner pane's north edge to the caption-zone bottom", () => {
+    const r = snapSize(
+      pane({ x: 700, y: 48, w: 300, h: 292 }),
+      [],
+      1000,
+      800,
+      { ...noEdges, north: true },
+    );
+    // Bottom edge stays fixed: 340 - CAPTION_ZONE_H.
+    expect(r.y).toBe(CAPTION_ZONE_H);
+    expect(r.h).toBe(340 - CAPTION_ZONE_H);
+    expect(r.gh).toEqual([CAPTION_ZONE_H]);
+  });
+
+  it("pushes a corner pane below the zone after an east snap grows it in", () => {
+    const r = snapSize(
+      pane({ x: 700, y: 0, w: 297, h: 200 }),
+      [],
+      1000,
+      800,
+      { ...noEdges, east: true },
+    );
+    expect(r.w).toBe(300);
+    expect(r.y).toBe(CAPTION_ZONE_H);
+  });
+
   it("does nothing when no edges are dragged", () => {
     const r = snapSize(pane({ x: 2, y: 3, w: 300, h: 200 }), [], 800, 600, noEdges);
     expect(r).toEqual({ x: 2, y: 3, w: 300, h: 200, gv: [], gh: [] });
@@ -444,6 +493,20 @@ describe("togglePaneVisibility", () => {
     expect(out[1].w).toBeGreaterThanOrEqual(PANE_MIN.browse.w);
     expect(out[1].h).toBeGreaterThanOrEqual(PANE_MIN.browse.h);
   });
+
+  it("fresh-append cascade geometry clamps clear of the caption zone via clampPaneToArea (funnel only; App append sites covered by chrome-repro toggle-append test)", () => {
+    // Funnel only: this pins clampPaneToArea geometry for the raw
+    // cascade. The App toggle/reveal sites that feed it are covered by
+    // the chrome-repro toggle-append browser test. On a 400x300 stage
+    // the raw cascade (40,40,340x230) sits in the caption zone; the
+    // funnel must put it inside the stage and below the zone.
+    const out = togglePaneVisibility([], "queue");
+    const clamped = clampPaneToArea(out[out.length - 1], 400, 300);
+    expect(clamped.y).toBe(CAPTION_ZONE_H);
+    expect(clamped.x + clamped.w).toBeLessThanOrEqual(400);
+    expect(clamped.y + clamped.h).toBeLessThanOrEqual(300);
+    expect(intersectsCaptionZone(clamped.x, clamped.y, clamped.w, 400)).toBe(false);
+  });
 });
 
 describe("revealPaneType", () => {
@@ -509,6 +572,83 @@ describe("clampPaneToArea", () => {
     const p = pane({ x: 2000, y: 1500, w: 2000, h: 1500 });
     clampPaneToArea(p, 800, 600);
     expect(p.x).toBe(2000);
+  });
+});
+
+describe("caption-zone reserve (top-right corner)", () => {
+  it("reserves at least the shield size at the smallest uiScale", () => {
+    // The shield paints at fixed CSS px outside the zoom wrapper while
+    // panes live in logical px, so at k = UI_SCALE_MIN the painted
+    // reserve (logical reserve times k) must still cover the shield.
+    expect(CAPTION_ZONE_W * UI_SCALE_MIN).toBeGreaterThanOrEqual(CAPTION_SHIELD_W);
+    expect(CAPTION_ZONE_H * UI_SCALE_MIN).toBeGreaterThanOrEqual(CAPTION_SHIELD_H);
+    // Behavior, not just constants: a corner pane at y=0 clamps below
+    // the painted shield bottom at that scale.
+    const out = clampPaneToArea(pane({ x: 700, y: 0, w: 300, h: 200 }), 1000, 800);
+    expect(out.y * UI_SCALE_MIN).toBeGreaterThanOrEqual(CAPTION_SHIELD_H);
+  });
+
+  it("clamps a corner pane at y=0 below the zone", () => {
+    const out = clampPaneToArea(pane({ x: 700, y: 0, w: 300, h: 200 }), 1000, 800);
+    expect(out).toMatchObject({ x: 700, y: CAPTION_ZONE_H, w: 300, h: 200 });
+  });
+
+  it("leaves a center-top pane untouched", () => {
+    const out = clampPaneToArea(pane({ x: 350, y: 0, w: 300, h: 200 }), 1000, 800);
+    expect(out).toMatchObject({ x: 350, y: 0, w: 300, h: 200 });
+  });
+
+  it("leaves a right-side low pane untouched", () => {
+    const out = clampPaneToArea(pane({ x: 700, y: 100, w: 300, h: 200 }), 1000, 800);
+    expect(out).toMatchObject({ x: 700, y: 100, w: 300, h: 200 });
+  });
+
+  it("falls back to the plain clamp when the pane nearly fills the height", () => {
+    // Pushing below the zone would overflow the south edge (220-200 < CAPTION_ZONE_H),
+    // so the plain inside clamp stands: y stays 0, bottom stays in area.
+    const out = clampPaneToArea(pane({ x: 700, y: 0, w: 300, h: 200 }), 1000, 220);
+    expect(out.y).toBe(0);
+    expect(out.y + out.h).toBeLessThanOrEqual(220);
+  });
+
+  it("leaves a pane whose right edge just clears the zone untouched", () => {
+    const out = clampPaneToArea(
+      pane({ x: 1000 - CAPTION_ZONE_W - 300, y: 0, w: 300, h: 200 }),
+      1000,
+      800,
+    );
+    expect(out.y).toBe(0);
+  });
+
+  it("boot chain clamp -> heal -> clamp is overlap-free at the nearest feasible small size", () => {
+    // App boot runs clampLayoutToArea -> healPanesForDockForWidth ->
+    // clampLayoutToArea (App.tsx boot effect). At exactly 400x300 the
+    // constraints are infeasible: zone 52 + player floor 120 + browse
+    // compact floor 140 exceeds 300 before any gap, so the boot chain
+    // cannot be overlap-free there and the raw-factory pin above is
+    // the honest assertion for that size. 400x328 is the nearest
+    // feasible small size (52 + 120 + 8 + 140 + 8 = 328).
+    const W = 400;
+    const H = 328;
+    const raw = defaultLayoutFor(W, H);
+    const clamped = clampLayoutToArea(raw, W, H);
+    const healed = healPanesForDockForWidth(clamped.panes, W);
+    const final = clampLayoutToArea({ version: 3, preset: raw.preset, panes: healed }, W, H);
+    const visible = final.panes.filter((p) => p.visible !== false);
+    expect(visible.length).toBeGreaterThan(0);
+    for (let i = 0; i < visible.length; i++) {
+      const a = visible[i];
+      expect(
+        intersectsCaptionZone(a.x, a.y, a.w, W),
+        `pane ${a.id} header in caption zone`,
+      ).toBe(false);
+      for (let j = i + 1; j < visible.length; j++) {
+        const b = visible[j];
+        const overlap =
+          a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+        expect(overlap, `panes ${a.id} and ${b.id} overlap`).toBe(false);
+      }
+    }
   });
 });
 
@@ -893,14 +1033,15 @@ describe("resolution matrix (2.10.0 placement follow-up)", () => {
   });
 
   it("clears a clamped probe that slides inside the live column at 1366", () => {
-    // Clamp-then-heal order: 1500,24 clamps to 1006,24 at 1366, which is
-    // inside the live 183..1183 column even though the unclamped x was not.
+    // Clamp-then-heal order: 1500,24 clamps to 1006 at 1366 (y rises to the
+    // caption-zone bottom), which is inside the live 183..1183 column even
+    // though the unclamped x was not.
     const clamped = clampLayoutToArea(
       layout([pane({ id: "l", type: "lyrics", x: 1500, y: 24, w: 360, h: 230 })]),
       1366,
       768,
     );
-    expect(clamped.panes[0]).toMatchObject({ x: 1006, y: 24 });
+    expect(clamped.panes[0]).toMatchObject({ x: 1006, y: CAPTION_ZONE_H });
     const healed = healPanesForDockForWidth(clamped.panes, 1366);
     expect(healed[0]).toMatchObject({ x: 1006, y: 96 });
   });

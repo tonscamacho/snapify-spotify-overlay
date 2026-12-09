@@ -18,7 +18,7 @@ import {
   type KeybindMap,
 } from "../lib/keybinds";
 import type { UpdateStatus } from "../lib/updater";
-import { SCENE_NAMES, SCENE_LABELS } from "../lib/layout";
+import { SCENE_NAMES, SCENE_LABELS, UI_SCALE_MAX, UI_SCALE_MIN } from "../lib/layout";
 import { XIcon, RefreshIcon, OpenIcon } from "./icons";
 
 interface Props {
@@ -671,8 +671,8 @@ export default function SettingsModal(p: Props) {
           <span>UI scale</span>
           <input
             type="range"
-            min={85}
-            max={130}
+            min={UI_SCALE_MIN * 100}
+            max={UI_SCALE_MAX * 100}
             value={Math.round(p.uiScale * 100)}
             aria-label="UI scale"
             aria-valuetext={`${Math.round(p.uiScale * 100)} percent`}

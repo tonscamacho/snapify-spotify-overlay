@@ -1,7 +1,8 @@
 import { test, expect } from "@playwright/test";
-import { stubTauri, commandsNamed } from "./tauri-mock";
+import { stubTauri, seedStorage, commandsNamed } from "./tauri-mock";
 import { STADIUM_CLAMP_DIVISOR } from "./geometry";
 import { TRACK_NAME } from "./fixtures";
+import { CAPTION_SHIELD_H, CAPTION_SHIELD_W } from "../../src/lib/layout";
 
 // Track B (2.5.1 window chrome) + Track E (2.5.4 see-through verdict): the
 // app is frameless transparent at all sizes.
@@ -73,6 +74,68 @@ async function collapse(page, name: string) {
   await expect(pane).toHaveAttribute("data-collapsed", "true");
 }
 
+async function expectCaptionShield(page) {
+  const shield = page.locator(".caption-shield");
+  await expect(shield).toHaveCount(1);
+  const info: any = await shield.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      x: Math.round(r.left),
+      y: Math.round(r.top),
+      w: Math.round(r.width),
+      h: Math.round(r.height),
+      vw: window.innerWidth,
+      pe: getComputedStyle(el).pointerEvents,
+      bg: getComputedStyle(el).backgroundColor,
+    };
+  });
+  console.log("CAPTION-SHIELD: " + JSON.stringify(info));
+  expect(info.pe).toBe("none");
+  expect(info.w).toBe(CAPTION_SHIELD_W);
+  expect(info.h).toBe(CAPTION_SHIELD_H);
+  expect(info.y).toBe(0);
+  expect(info.x + info.w).toBe(info.vw);
+  const m = (info.bg as string).match(/rgba?\(([^)]+)\)/);
+  expect(m).not.toBeNull();
+  const parts = m![1].split(",").map((s) => Number(s.trim()));
+  expect(parts.length === 4 ? parts[3] : 1).toBe(1);
+  // Shield rect rides the interactive region reports.
+  await expect
+    .poll(
+      async () => {
+        const reports = [
+          ...(await commandsNamed(page, "set_overlay_regions")),
+          ...(await commandsNamed(page, "set_overlay_mode_with_regions")),
+        ];
+        return reports.some((rep: any) =>
+          (rep.regions ?? []).some(
+            (r: any) =>
+              Math.abs(r.x - info.x) <= 1 &&
+              Math.abs(r.y - info.y) <= 1 &&
+              Math.abs(r.w - info.w) <= 1 &&
+              Math.abs(r.h - info.h) <= 1,
+          ),
+        );
+      },
+      { timeout: 10000 },
+    )
+    .toBe(true);
+  // No pane sits under the shield.
+  const boxes: Array<{ x: number; y: number; w: number; h: number }> = await page
+    .locator("section.pane")
+    .evaluateAll((els) =>
+      els.map((el) => {
+        const r = (el as HTMLElement).getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height };
+      }),
+    );
+  for (const b of boxes) {
+    const overlaps =
+      b.x < info.x + info.w && b.x + b.w > info.x && b.y < info.y + info.h && b.y + b.h > info.y;
+    expect(overlaps, `pane ${JSON.stringify(b)} under shield ${JSON.stringify(info)}`).toBe(false);
+  }
+}
+
 async function expectNoCaptionButtons(page) {
   // No native-style caption controls anywhere in-page, at any width.
   expect(await page.getByRole("button", { name: /minimize/i }).count()).toBe(0);
@@ -132,6 +195,7 @@ for (const w of [280, 360]) {
     expect(lm.box.h).toBeLessThanOrEqual(48);
     await expectNoCaptionButtons(page);
     await expectRadii(page, 14);
+    await expectCaptionShield(page);
     await page.screenshot({ path: `docs/bug-reports/2.5.4/chrome-${w}.png` });
   });
 }
@@ -165,6 +229,7 @@ test("chrome census on narrow stage", async ({ page }) => {
   expect(pm.box.h).toBeLessThanOrEqual(48);
   await expectNoCaptionButtons(page);
   await expectRadii(page, 14);
+  await expectCaptionShield(page);
   await page.screenshot({ path: `docs/bug-reports/2.5.4/chrome-narrow.png` });
 });
 
@@ -266,4 +331,177 @@ test("edit-OFF to interactive-ON leaves no light strip atop PLAYER", async ({ pa
   expect(audit.btnRightGap).not.toBeNull();
   expect(audit.btnRightGap).toBeGreaterThan(40);
   await page.screenshot({ path: `docs/bug-reports/2.5.4/chrome-edit-off-player.png` });
+});
+
+test("caption shield: present and reported in the logged-out gate state", async ({ page }) => {
+  await stubTauri(page, { authStatus: { logged_in: false, awaiting_callback: false } });
+  await page.goto("/");
+  await expect(page.locator(".gate-card")).toBeVisible();
+  await expectCaptionShield(page);
+});
+
+test("caption shield: toggle-appended queue pane clamps clear of the shield at 400x300", async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 300 });
+  await stubTauri(page, {
+    edit: true,
+    layout: {
+      version: 3,
+      preset: "custom",
+      panes: [
+        { id: "player", type: "player", x: 8, y: 60, w: 280, h: 170, opacity: 0.92, visible: true, z: 1 },
+      ],
+    },
+  });
+  await page.goto("/");
+  await expect(page.locator('section[data-pane="player"]')).toBeVisible();
+  await expect(page.locator('section[data-pane="queue"]')).toHaveCount(0);
+  const chip = page.getByTitle("Toggle Queue pane");
+  await expect(chip).toHaveAttribute("aria-pressed", "false");
+  await chip.click();
+  const queue = page.locator('section[data-pane="queue"]');
+  await expect(queue).toBeVisible();
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  await expectCaptionShield(page);
+  // No pane under the shield is necessary but not sufficient here: the
+  // raw cascade for this 1-pane seed is (72,72,340x230), whose top
+  // already clears the 44px shield while its right/bottom (412/302)
+  // strand off the 400x300 stage. The viewport bounds fail if the App
+  // append-site clampPaneToArea call is removed.
+  const rect: any = await queue.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, right: r.right, bottom: r.bottom, w: r.width, h: r.height };
+  });
+  console.log("QUEUE@toggle-append-400x300: " + JSON.stringify(rect));
+  expect(rect.x).toBeGreaterThanOrEqual(0);
+  expect(rect.y).toBeGreaterThanOrEqual(0);
+  expect(rect.right).toBeLessThanOrEqual(400);
+  expect(rect.bottom).toBeLessThanOrEqual(300);
+});
+
+test("caption shield: visual rect stays constant at uiScale 1, 0.85 and 1.3", async ({ page }) => {
+  await stubTauri(page, { layout: layoutFor(280), edit: true });
+  for (const k of [1, 0.85, 1.3]) {
+    await seedStorage(page, { "snapify-ui-scale": String(k) });
+    await page.goto("/");
+    await expect(page.locator('section[data-pane="player"]').getByText(TRACK_NAME).first()).toBeAttached();
+    const shield = page.locator(".caption-shield");
+    await expect(shield).toHaveCount(1);
+    const info: any = await shield.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        x: Math.round(r.left),
+        y: Math.round(r.top),
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        vw: window.innerWidth,
+      };
+    });
+    console.log(`CAPTION-SHIELD@k=${k}: ` + JSON.stringify(info));
+    expect(Math.abs(info.w - CAPTION_SHIELD_W)).toBeLessThanOrEqual(1);
+    expect(Math.abs(info.h - CAPTION_SHIELD_H)).toBeLessThanOrEqual(1);
+    expect(info.y).toBe(0);
+    expect(Math.abs(info.x + info.w - info.vw)).toBeLessThanOrEqual(1);
+    // The zoom must actually apply per k, not just leave the shield
+    // alone: computed zoom on the stage wrapper and the player pane's
+    // painted width (280 logical px times k) both track the scale.
+    const zoomInfo: any = await page.locator('section[data-pane="player"]').evaluate((el) => {
+      const wrap = el.closest(".stage")?.parentElement ?? null;
+      const r = el.getBoundingClientRect();
+      return { zoom: wrap ? getComputedStyle(wrap).zoom : null, paneW: r.width };
+    });
+    console.log(`ZOOM@k=${k}: ` + JSON.stringify(zoomInfo));
+    expect(zoomInfo.zoom).not.toBeNull();
+    expect(Math.abs(Number(zoomInfo.zoom) - k)).toBeLessThanOrEqual(0.01);
+    expect(Math.abs(zoomInfo.paneW - 280 * k)).toBeLessThanOrEqual(3);
+  }
+});
+
+test("caption shield: hidden under data-stream=hidden, opaque under dimmed", async ({ page }) => {
+  await stubTauri(page, { layout: layoutFor(280), edit: true });
+  await page.goto("/");
+  await expect(page.locator('section[data-pane="player"]').getByText(TRACK_NAME).first()).toBeAttached();
+  const probe = () =>
+    page.locator(".caption-shield").evaluate((el) => {
+      const s = getComputedStyle(el);
+      return {
+        display: s.display,
+        opacity: s.opacity,
+        insideStage: el.closest(".stage") !== null,
+      };
+    });
+
+  const shown = await probe();
+  console.log("CAPTION-SHIELD@stream=none: " + JSON.stringify(shown));
+  expect(shown.display).not.toBe("none");
+  expect(shown.opacity).toBe("1");
+  expect(shown.insideStage).toBe(false);
+
+  await page.evaluate(() => document.querySelector(".app")?.setAttribute("data-stream", "hidden"));
+  const hidden = await probe();
+  console.log("CAPTION-SHIELD@stream=hidden: " + JSON.stringify(hidden));
+  expect(hidden.display).toBe("none");
+
+  await page.evaluate(() => document.querySelector(".app")?.setAttribute("data-stream", "dimmed"));
+  const dimmed = await probe();
+  console.log("CAPTION-SHIELD@stream=dimmed: " + JSON.stringify(dimmed));
+  expect(dimmed.display).not.toBe("none");
+  expect(dimmed.opacity).toBe("1");
+  // Together, not just the shield: the stage rule must dim the panes
+  // to 0.18 while the shield stays opaque. Deleting the stage dim
+  // rule fails here even though the shield assert would still pass.
+  // Poll: the stage opacity transition settles at 0.18, it does not
+  // jump there in the same frame the attribute flips.
+  await expect
+    .poll(async () => page.locator(".stage").evaluate((el) => getComputedStyle(el).opacity), {
+      timeout: 5000,
+    })
+    .toBe("0.18");
+});
+
+test("caption shield: paints below the dock at 800px edit mode", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await stubTauri(page, { layout: layoutFor(280), edit: true });
+  await page.goto("/");
+  await expect(page.locator(".dock")).toBeVisible();
+  const done = page.getByRole("button", { name: "Pass through to game" });
+  await expect(done).toBeVisible();
+  const report: any = await page.evaluate(() => {
+    const shield = document.querySelector(".caption-shield") as HTMLElement;
+    const dock = document.querySelector(".dock") as HTMLElement;
+    const sr = shield.getBoundingClientRect();
+    const dr = dock.getBoundingClientRect();
+    const doneBtn = dock.querySelector('[aria-label="Pass through to game"]') as HTMLElement;
+    const br = doneBtn.getBoundingClientRect();
+    const hit = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2) as HTMLElement | null;
+    const cornerHit = document.elementFromPoint(window.innerWidth - 8, 8) as HTMLElement | null;
+    return {
+      shieldZ: Number(getComputedStyle(shield).zIndex),
+      dockZ: Number(getComputedStyle(dock).zIndex),
+      shieldPE: getComputedStyle(shield).pointerEvents,
+      overlap: sr.left < dr.right && sr.right > dr.left && sr.top < dr.bottom && sr.bottom > dr.top,
+      hitInDock: hit ? hit.closest(".dock") !== null : false,
+      cornerIsShield: cornerHit ? cornerHit.classList.contains("caption-shield") : false,
+      cornerInPane: cornerHit ? cornerHit.closest("section.pane") !== null : false,
+    };
+  });
+  console.log("CAPTION-SHIELD@dock800: " + JSON.stringify(report));
+  // The shield rect and the dock right end share pixels at 800px, so paint
+  // order decides what is seen there: the dock must win.
+  expect(report.overlap).toBe(true);
+  expect(report.shieldZ).toBeLessThan(report.dockZ);
+  expect(report.hitInDock).toBe(true);
+  // The shield itself is click-through by design (pointer-events none);
+  // the OS region report, asserted in expectCaptionShield, is what makes
+  // the dead corner non-fall-through in the real window.
+  expect(report.shieldPE).toBe("none");
+  expect(report.cornerInPane).toBe(false);
+  // The corner point itself skips the (pointer-events-none) shield and
+  // lands on no pane: the dead corner is paint-and-region only.
+  expect(report.cornerIsShield).toBe(false);
+  // Real click on the dock Done button at its painted point: exiting
+  // edit mode unmounts the dock. This is the observable effect behind
+  // the hitInDock geometry check above.
+  await done.click();
+  await expect(page.locator(".dock")).toHaveCount(0);
+  await expect(page.locator(".app")).not.toHaveAttribute("data-editing", "true");
 });

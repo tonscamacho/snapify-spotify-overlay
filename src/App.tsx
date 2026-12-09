@@ -48,12 +48,15 @@ import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updat
 import { relaunch } from "@tauri-apps/plugin-process";
 import { getVersion } from "@tauri-apps/api/app";
 import {
+  CAPTION_SHIELD_H,
+  CAPTION_SHIELD_W,
   COMPACT_W,
   PLAYER_FULL_H,
   PRESETS,
   STREAM_HIDE_DELAY_MS,
   clampLayoutToArea,
   clampPaneToArea,
+  clampUiScale,
   clonePanes,
   defaultLayoutFor,
   defaultSceneLayout,
@@ -286,7 +289,7 @@ export default function App() {
       const raw = localStorage.getItem("snapify-ui-scale");
       if (raw === null || raw.trim() === "") return 1;
       const v = Number(raw);
-      return Number.isFinite(v) ? Math.min(1.3, Math.max(0.85, v)) : 1;
+      return clampUiScale(v);
     } catch {
       return 1;
     }
@@ -443,7 +446,7 @@ export default function App() {
   // zoom wrapper repaints on state, and the uiScale effect below re-clamps
   // geometry into the shrunken effective stage.
   const handleUiScale = useCallback((v: number) => {
-    const next = Number.isFinite(v) ? Math.min(1.3, Math.max(0.85, v)) : 1;
+    const next = clampUiScale(v);
     setUiScale(next);
     try {
       localStorage.setItem("snapify-ui-scale", String(next));
@@ -528,7 +531,12 @@ export default function App() {
     const rest = stack.slice(0, -1);
     undoRef.current = rest;
     setUndoStack(rest);
-    const panes = clonePanes(last.panes);
+    const panes = clampLayoutToArea(
+      { version: 3, preset: last.preset, panes: clonePanes(last.panes) },
+      window.innerWidth,
+      window.innerHeight,
+      uiScaleRef.current,
+    ).panes;
     setLayout(panes);
     setPreset(last.preset);
     persist(panes, last.preset);
@@ -593,6 +601,11 @@ export default function App() {
         // Snap only catches within its threshold; pin fully inside like a drag.
         m.x = Math.min(m.x, Math.max(0, Math.round(areaW - m.w)));
         m.y = Math.min(m.y, Math.max(0, Math.round(areaH - m.h)));
+        const pinned = clampPaneToArea(m, areaW, areaH);
+        m.x = pinned.x;
+        m.y = pinned.y;
+        m.w = pinned.w;
+        m.h = pinned.h;
         flashGuides(s.v, s.h);
       } else {
         if (key === "ArrowRight") m.w += KB_STEP;
@@ -619,6 +632,11 @@ export default function App() {
         m.y = Math.round(s.y);
         m.w = Math.round(s.w);
         m.h = Math.round(s.h);
+        const pinned = clampPaneToArea(m, areaW, areaH);
+        m.x = pinned.x;
+        m.y = pinned.y;
+        m.w = pinned.w;
+        m.h = pinned.h;
         flashGuides(s.gv, s.gh);
       }
       setLayout(panes);
@@ -658,7 +676,14 @@ export default function App() {
     const base = previewBaseRef.current;
     previewBaseRef.current = null;
     if (base) {
-      setLayout(clonePanes(base.panes));
+      setLayout(
+        clampLayoutToArea(
+          { version: 3, preset: base.preset, panes: clonePanes(base.panes) },
+          window.innerWidth,
+          window.innerHeight,
+          uiScaleRef.current,
+        ).panes,
+      );
       setPreset(base.preset);
       setPreviewing(false);
     }
@@ -1817,8 +1842,9 @@ export default function App() {
       const i = PRESET_ORDER.indexOf(cur);
       const next = PRESET_ORDER[(i + 1 + PRESET_ORDER.length) % PRESET_ORDER.length];
       const nl = PRESETS[next]();
-      setLayout(clampLayoutToArea(nl, window.innerWidth, window.innerHeight, uiScaleRef.current).panes);
-      persist(nl.panes, next);
+      const clamped = clampLayoutToArea(nl, window.innerWidth, window.innerHeight, uiScaleRef.current).panes;
+      setLayout(clamped);
+      persist(clamped, next);
       return next;
     });
   }, [persist, pushUndoSnapshot]);
@@ -1858,8 +1884,14 @@ export default function App() {
     setPreviewing(false);
     if (base) setUndoStack((prev) => pushLayoutUndo(prev, base));
     setLayout((l) => {
-      persist(l, presetRef.current);
-      return l;
+      const clamped = clampLayoutToArea(
+        { version: 3, preset: presetRef.current, panes: l },
+        window.innerWidth,
+        window.innerHeight,
+        uiScaleRef.current,
+      ).panes;
+      persist(clamped, presetRef.current);
+      return clamped;
     });
   }, [persist]);
 
@@ -1869,7 +1901,14 @@ export default function App() {
     previewBaseRef.current = null;
     setPreviewing(false);
     if (!base) return;
-    setLayout(clonePanes(base.panes));
+    setLayout(
+      clampLayoutToArea(
+        { version: 3, preset: base.preset, panes: clonePanes(base.panes) },
+        window.innerWidth,
+        window.innerHeight,
+        uiScaleRef.current,
+      ).panes,
+    );
     setPreset(base.preset);
   }, []);
 
@@ -1905,8 +1944,20 @@ export default function App() {
       setPreviewing(false);
       setLayout((l) => {
         const panes = togglePaneVisibility(l, type);
-        persist(panes, "custom");
-        return panes;
+        // Clamp a freshly appended pane through the same funnel as
+        // boot/resize so displayed and persisted geometry agree; the
+        // cascade can land under the caption shield on small stages.
+        const appended =
+          panes.length > l.length && !l.some((p) => p.type === type) ? panes[panes.length - 1] : null;
+        const k = uiScaleRef.current || 1;
+        const next = appended
+          ? [
+              ...panes.slice(0, -1),
+              clampPaneToArea(appended, window.innerWidth / k, window.innerHeight / k),
+            ]
+          : panes;
+        persist(next, "custom");
+        return next;
       });
       setPreset("custom");
     },
@@ -2062,8 +2113,18 @@ export default function App() {
     setLayout((l) => {
       const panes = revealPaneType(l, "browse");
       if (panes === l) return l;
-      persist(panes, "custom");
-      return panes;
+      // Same append clamp as togglePaneType: a fresh browse pane must
+      // persist clamped, not under the shield until the next resize.
+      const appended = !l.some((p) => p.type === "browse") ? panes[panes.length - 1] : null;
+      const k = uiScaleRef.current || 1;
+      const next = appended
+        ? [
+            ...panes.slice(0, -1),
+            clampPaneToArea(appended, window.innerWidth / k, window.innerHeight / k),
+          ]
+        : panes;
+      persist(next, "custom");
+      return next;
     });
     setPreset("custom");
   }, [persist, pushUndoSnapshot]);
@@ -2403,6 +2464,11 @@ export default function App() {
           setGuides({ v: [], h: [] });
         }
       }
+      const c = clampPaneToArea(m, areaW, areaH);
+      m.x = c.x;
+      m.y = c.y;
+      m.w = c.w;
+      m.h = c.h;
       return panes;
     });
     // The OS click-through shape lags layout by up to 120 ms by design, so
@@ -2533,6 +2599,11 @@ export default function App() {
     m.y = Math.round(s.y);
     m.w = Math.round(s.w);
     m.h = Math.round(s.h);
+    const pinned = clampPaneToArea(m, areaW, areaH);
+    m.x = pinned.x;
+    m.y = pinned.y;
+    m.w = pinned.w;
+    m.h = pinned.h;
     flashGuides(s.gv, s.gh);
     setLayout(panes);
     persist(panes, presetRef.current);
@@ -2838,6 +2909,18 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Occludes behind-window captions seen through transparency.
+          .app-level and unconditional: renders in every state (logged-out
+          gate and pre-restore included), keeps a constant CSS-px size
+          outside the uiScale zoom wrapper, and escapes the stage stream
+          opacity. z-index 100 in App.css sits above panes/guides and
+          below the dock, modal, notch, and toasts. */}
+      <div
+        className="caption-shield"
+        aria-hidden="true"
+        style={{ width: CAPTION_SHIELD_W, height: CAPTION_SHIELD_H }}
+      />
 
       {editing && loggedIn && (notchHover && !notchRevealed && !stageNarrow && !stageShort ? (
         <>
