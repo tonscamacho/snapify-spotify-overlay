@@ -24,7 +24,7 @@ import {
 import type { ProfileRange, RecentPlay } from "./types";
 import type { HistoryPlay } from "./history";
 
-/** Node has no localStorage: a Map-backed fake for the storage tests. */
+
 function stubStorage(seed: Record<string, string> = {}): Map<string, string> {
   const store = new Map(Object.entries(seed));
   (globalThis as unknown as { localStorage: unknown }).localStorage = {
@@ -436,8 +436,8 @@ describe("genresFromRanks", () => {
   });
 
   it("leaves the API-only count to the caller when the join is empty", () => {
-    // The pane composes the join with `deriveTopGenres`; this pins the
-    // seam it relies on.
+
+
     const plays = [play("t1", 1000, { artists: "Unknown Import Band" })];
     expect(genresFromRanks(rankArtistsByStreams(plays), fetched, plays)).toEqual([]);
     expect(deriveTopGenres(fetched)).toEqual([

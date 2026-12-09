@@ -30,7 +30,6 @@ interface Props {
   density: Density;
   surface: Surface;
   corners: Corners;
-  /** Custom overlay background: "" = theme default, else #rrggbb. */
   overlayColor: string;
   onOverlayColor: (v: string) => void;
   autostart: boolean;
@@ -87,7 +86,6 @@ interface Props {
   activeDeviceId?: string | null;
   activeDeviceName?: string | null;
   onTransfer: (id: string) => void;
-  /** Build the headless SDK player if needed and move playback onto it. */
   onTransferOverlay: () => void;
   onRefreshDevices: () => void;
 }
@@ -218,8 +216,6 @@ function DeviceSection(p: {
 }) {
   const [choice, setChoice] = useState<DeviceChoice | null>(() => readDeviceChoice());
 
-  // One merged list: the overlay renders exactly once (the live SDK id
-  // wins, stale same-named entries collapse), keyed by stable device id.
   const rows = mergeDeviceRows(p.devices, p.sdkDeviceId, p.activeDeviceId);
 
   const activeName =
@@ -227,9 +223,6 @@ function DeviceSection(p: {
     (p.sdkDeviceId && p.activeDeviceId === p.sdkDeviceId ? "Snapify Overlay" : null) ??
     (rows.length === 0 ? "No devices — open Spotify" : "Choose a device");
 
-  // A single tap is the whole choice: the overlay row builds the headless
-  // player if needed and moves sound onto it, every other row transfers
-  // straight to its stable device id. The tap also refreshes the memory.
   const tap = (row: DeviceRow) => {
     const action = tapActionFor(row);
     if (action.kind === "overlay") {
@@ -311,10 +304,6 @@ export default function SettingsModal(p: Props) {
     null,
   );
   const [clearingLyrics, setClearingLyrics] = useState(false);
-  // Hex draft for the overlay-color text field. The native color input
-  // commits valid hex at once; the text field commits on blur / Enter so
-  // intermediate keystrokes never coerce mid-typing. Invalid commits
-  // coerce to "" (theme default); App re-parses on receipt.
   const [colorDraft, setColorDraft] = useState(p.overlayColor);
   useEffect(() => {
     setColorDraft(p.overlayColor);
@@ -324,7 +313,6 @@ export default function SettingsModal(p: Props) {
   const commitColorDraft = () => {
     p.onOverlayColor(parseOverlayColor(colorDraft));
   };
-  // The modal mounts transiently, so one fetch on open covers its lifetime.
   useEffect(() => {
     if (!p.open) return;
     let cancelled = false;
@@ -404,8 +392,6 @@ export default function SettingsModal(p: Props) {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [p.open, p.onClose]);
-  // Confirm-free clear: no dialog, then refresh the size line in place
-  // and toast the count so the press has a visible result.
   const onClearLyrics = () => {
     if (clearingLyrics) return;
     setClearingLyrics(true);

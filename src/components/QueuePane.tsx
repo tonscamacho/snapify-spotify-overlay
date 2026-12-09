@@ -9,19 +9,13 @@ interface Props {
   loading: boolean;
   context: QueueContext | null;
   queuedCount?: number;
-  /** True while the list is pinned to the degraded 10-item fallback. */
   capped?: boolean;
   onRefresh: () => void;
   onBrowse?: () => void;
   onOpenContext?: (entry: BrowseEntry) => void;
-  /** Play one queue row now (Enter/click). Kept as a button so keyboard works. */
   onPlayUri?: (uri: string) => void;
 }
 
-/** Windowing constants. ROW_H is only the first guess: the real row height
- *  is measured from the first rendered row (density setting changes padding)
- *  so rows never overlap. OVERSCAN renders a few rows past the viewport so
- *  fast scrolls never flash blank. No dependency, no CSS changes. */
 const ROW_GUESS = 64;
 const OVERSCAN = 4;
 const VIEW_MAX_H = 320;
@@ -36,12 +30,6 @@ export default function QueuePane(p: Props) {
 
   const total = p.upcoming.length;
 
-  // Measure one real row so the window math tracks density/font scale.
-  // The row carries an inline height:rowH pin, so offsetHeight on the li
-  // itself just reads the pin back (ROW_GUESS forever, never converging).
-  // Measure the unpinned inner content (.q-hit) plus the li's own vertical
-  // chrome instead: that converges on the natural row height, so the
-  // virtual grid (ol height, window slice, scrollbar) matches what paints.
   useEffect(() => {
     const el = listRef.current?.querySelector("li.q") as HTMLElement | null;
     const hit = el?.querySelector(".q-hit") as HTMLElement | null;
@@ -56,7 +44,6 @@ export default function QueuePane(p: Props) {
     if (h >= 24 && h <= 220 && h !== rowH) setRowH(h);
   });
 
-  // A fresh short queue (refresh, track change) rewinds to the top.
   useEffect(() => {
     setScrollTop(0);
     scrollRef.current?.scrollTo({ top: 0 });

@@ -48,7 +48,7 @@ test("throttled write shows queued chip in queue and browse, then flushes once",
   await failNext(page, "play", "rate-limited: retry after 1s", 1);
   await player.getByRole("button", { name: "Play", exact: true }).click();
 
-  // The global pending count surfaces in every pane that owns a chip.
+
   await expect(queue.getByText(/Queued/)).toBeVisible({ timeout: 10000 });
   await expect(browse.getByText(/Queued/)).toBeVisible({ timeout: 10000 });
 
@@ -96,12 +96,12 @@ test("25-item queue renders virtualized and scrolls to the last row", async ({ p
   await expect(list).toHaveAttribute("data-total", "25");
   await expect(queue).toContainText("Long Queue 1");
 
-  // Windowing: fewer rows in the DOM than in the queue.
+
   const rendered = await queue.locator("ol.queue li.q").count();
   expect(rendered).toBeGreaterThan(0);
   expect(rendered).toBeLessThan(25);
 
-  // Scroll the windowed container: the tail materializes on demand.
+
   await queue.locator(".queue-scroll").evaluate((el) => {
     el.scrollTop = el.scrollHeight;
   });

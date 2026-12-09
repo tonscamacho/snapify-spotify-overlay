@@ -1,4 +1,4 @@
-# Drive: assert the running artifact. Appends to evidence.log.
+
 $root = Split-Path (Split-Path (Split-Path (Split-Path $PSScriptRoot)))
 $rundir = Join-Path ([IO.Path]::GetTempPath()) "opencode/verify-run"
 $log = Join-Path $rundir "evidence.log"
@@ -48,10 +48,10 @@ if ($js) {
   else { say "FAIL data-surface/data-corners hooks missing from built JS" }
 } else { say "FAIL no built JS found (run npm run build)" }
 
-# 2.5.4 theme lanes. Tracks A/B/C own the specs; the feature maps own
-# the hooks. Rule: token present -> PASS. Token absent + owning spec
-# file present -> FAIL. Token absent + no spec yet -> INCONCLUSIVE
-# (never FAIL, so this stays green while tracks land).
+
+
+
+
 $specDir = Join-Path $root "verify/web"
 function lane($label, $present, $specGlob, $map) {
   if ($present) { say "PASS $label tokens in built CSS (see $map)" ; return }

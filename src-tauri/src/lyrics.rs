@@ -16,9 +16,6 @@ pub struct LyricWord {
 pub struct LyricCue {
     pub t: i64,
     pub text: String,
-    /// True word timing when the provider ships it (LRCLIB enhanced /
-    /// inline word tags). `None` means the frontend falls back to linear
-    /// interpolation. `#[serde(default)]` keeps pre-word caches readable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<Vec<LyricWord>>,
 }
@@ -43,14 +40,8 @@ struct CacheEntry {
     plain: Option<String>,
     fetched_at: u64,
     negative: bool,
-    /// Per-track user calibration in ms, set from the LyricsPane stepper.
-    /// The cache key already embeds `duration_ms`, so a duration change
-    /// keys a fresh entry and the old offset is invalidated with it.
-    /// `#[serde(default)]` keeps pre-offset caches readable.
     #[serde(default)]
     user_offset_ms: i64,
-    /// Last serve time for true-LRU eviction. Pre-LRU entries read 0 and
-    /// fall back to `fetched_at` via `effective_recency`.
     #[serde(default)]
     last_access: u64,
 }
@@ -76,8 +67,6 @@ fn trim_to_cap(map: &mut HashMap<String, CacheEntry>) {
     }
 }
 
-/// Shifts served cue (and word) timing by the user's calibration.
-/// Stored cues stay unshifted so the offset remains adjustable.
 fn apply_user_offset(cues: &[LyricCue], offset_ms: i64) -> Vec<LyricCue> {
     if offset_ms == 0 {
         return cues.to_vec();
@@ -128,14 +117,10 @@ fn read_cache(app: &AppHandle) -> HashMap<String, CacheEntry> {
 
 fn write_cache(app: &AppHandle, map: &HashMap<String, CacheEntry>) {
     if let Some(path) = cache_path(app) {
-        // Cap at 500 entries, keep most-recently-used (true LRU: hits
-        // bump `last_access` in `get_lyrics`, so hot tracks survive).
         let mut owned: HashMap<String, CacheEntry> =
             map.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         trim_to_cap(&mut owned);
         if let Ok(text) = serde_json::to_string(&owned) {
-            // Temp-file plus rename with one `.bak`; readers never see a
-            // half-written cache even on kill mid-write.
             let _ = atomic_write_json(&path, &text);
         }
     }
@@ -167,8 +152,6 @@ fn parse_timestamp(s: &str) -> Option<i64> {
     Some(min * 60_000 + sec * 1000 + ms)
 }
 
-/// Scans a line body for inline `<mm:ss.xx>` word tags (enhanced LRC).
-/// Returns `(word_time, tag_start_byte, tag_end_byte)` per tag.
 fn scan_word_marks(rest: &str, offset: i64) -> Vec<(i64, usize, usize)> {
     let mut marks: Vec<(i64, usize, usize)> = Vec::new();
     let mut i = 0;
@@ -192,8 +175,6 @@ fn scan_word_marks(rest: &str, offset: i64) -> Vec<(i64, usize, usize)> {
     marks
 }
 
-/// Strips `<mm:ss.xx>` word tags and collapses whitespace so the line
-/// text matches the pre-word rendering exactly.
 fn strip_word_tags(rest: &str) -> String {
     let mut out = String::with_capacity(rest.len());
     let mut i = 0;
@@ -223,11 +204,6 @@ fn strip_word_tags(rest: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Parses LRC text into sorted cues. Expands multi-tag lines, applies
-/// [offset:+/-ms], drops ID tags and malformed lines. Extracts inline
-/// `<mm:ss.xx>` word tags (enhanced LRC) into `LyricCue.words`; lines
-/// without word tags leave `words` as `None` so the frontend falls back
-/// to linear interpolation.
 pub fn parse_lrc(text: &str) -> Vec<LyricCue> {
     let mut cues: Vec<LyricCue> = Vec::new();
     let mut offset: i64 = 0;
@@ -259,7 +235,6 @@ pub fn parse_lrc(text: &str) -> Vec<LyricCue> {
         if times.is_empty() {
             continue;
         }
-        // Inline word timing: "[00:10.00]<00:10.00>hello <00:10.40>world".
         let marks = scan_word_marks(rest, offset);
         let words: Option<Vec<LyricWord>> = if marks.is_empty() {
             None
@@ -350,7 +325,6 @@ async fn lrclib_search(
         return Err(format!("lyrics search failed: {}", res.status()));
     }
     let list: Vec<serde_json::Value> = res.json().await.map_err(|e| e.to_string())?;
-    // Closest duration wins.
     let mut best: Option<&serde_json::Value> = None;
     let mut best_gap = i64::MAX;
     for item in &list {
@@ -392,10 +366,6 @@ fn value_to_entry(
         .get("instrumental")
         .and_then(|b| b.as_bool())
         .unwrap_or(false);
-    // LRCLIB enhanced payload first (true word timing), plain synced
-    // LRC second. Either may carry inline `<mm:ss.xx>` word tags; when
-    // neither does, cues keep `words: None` and the frontend
-    // interpolates as before.
     let synced_text = v
         .get("enhancedSyncedLyrics")
         .and_then(|s| s.as_str())
@@ -524,7 +494,6 @@ mod tests {
         let shifted = apply_user_offset(&cues, 500);
         assert_eq!(shifted[0].t, 10_500);
         assert_eq!(shifted[0].words.as_ref().unwrap()[0].t, 10_700);
-        // Stored cues stay unshifted; zero offset clones as-is.
         assert_eq!(cues[0].t, 10_000);
         let same = apply_user_offset(&cues, 0);
         assert_eq!(same[0].t, 10_000);
@@ -536,8 +505,6 @@ mod tests {
         let mut map: HashMap<String, CacheEntry> = HashMap::new();
         for i in 0..505 {
             let mut e = entry(i);
-            // Entry 0 was fetched first but served most recently: the
-            // LRU bump must rescue it from eviction.
             if i == 0 {
                 e.last_access = 10_000;
             }
@@ -597,8 +564,6 @@ pub fn clear_lyrics_cache(app: AppHandle) -> Result<ClearLyricsCacheResult, Stri
     if let Some(path) = cache_path(&app) {
         let empty: HashMap<String, CacheEntry> = HashMap::new();
         if let Ok(text) = serde_json::to_string(&empty) {
-            // Same temp-file plus rename scheme as `write_cache`; readers
-            // never see a half-written store even on kill mid-clear.
             let _ = atomic_write_json(&path, &text);
         }
     }
@@ -616,16 +581,11 @@ pub async fn get_lyrics(
 ) -> Result<LyricsResult, String> {
     let key = cache_key(&track_id, duration_ms);
     let mut cache = read_cache(&app);
-    // TTL-expired entries still donate their user calibration to the
-    // refetch below, so a nudge survives cache refresh. A duration
-    // change keys a different entry, invalidating the old offset.
     let mut carried_offset: i64 = 0;
     if let Some(e) = cache.get(&key) {
         let age = now_unix().saturating_sub(e.fetched_at);
         let ttl_ok = if e.negative { age < 24 * 3600 } else { age < 30 * 24 * 3600 };
         if ttl_ok {
-            // True-LRU access bump: serving refreshes recency so hot
-            // tracks survive the 500-track trim in `write_cache`.
             let result = {
                 let entry = cache.get_mut(&key).expect("lyrics cache hit");
                 entry.last_access = now_unix();
@@ -641,7 +601,6 @@ pub async fn get_lyrics(
     let found = match lrclib_get(&track_name, &artist_name, &album_name, duration_secs).await {
         Ok(v) => Ok(v),
         Err(e) if e == "not-found" => {
-            // Fallback: search and take the closest-duration candidate.
             lrclib_search(&track_name, &artist_name, &album_name, duration_ms).await
         }
         Err(e) => Err(e),

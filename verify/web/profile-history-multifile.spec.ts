@@ -1,8 +1,8 @@
-// Multi-file history import: the dialog opens with multiple:true + a
-// .json filter, each path is read Rust-side (read_history_file per
-// path, no frontend fs reads), and the combined rows land in a single
-// import_history call so cross-file dedupe/tally is one transaction.
-// A bad file yields a per-file note while the good files still import.
+
+
+
+
+
 import { test, expect, type Page } from "@playwright/test";
 import { stubTauri, commandsNamed, invokedCommands, mockHistoryFiles } from "./tauri-mock";
 import { PROFILE_ME_NAME } from "./fixtures";
@@ -60,12 +60,12 @@ test("multi-file import reads 3 paths and calls import_history once", async ({ p
 
   await profile.getByRole("button", { name: "Import history" }).click();
 
-  // The combined tally arrives: 3 rows read across the good files, one
-  // cross-file dupe, surfaced with the 3-file count.
+
+
   await expect(profile.getByText(/Imported 2 of 3/, { exact: false })).toBeVisible({ timeout: 10000 });
   await expect(profile.getByText(/across 3 files/, { exact: false })).toBeVisible();
-  // The bad file is a per-file note in the existing import slot, and the
-  // import still completed instead of aborting.
+
+
   await expect(profile.getByText(/endsong_bad\.json/, { exact: false })).toBeVisible();
 
   const reads = await commandsNamed(page, "read_history_file");
@@ -77,7 +77,7 @@ test("multi-file import reads 3 paths and calls import_history once", async ({ p
   const rows = (imports[0]?.["rows"] ?? []) as unknown[];
   expect(rows.length).toBe(3);
 
-  // The dialog opened multi-select with a .json filter.
+
   const all = await invokedCommands(page);
   const dialogs = all.filter((c) => c.cmd === "plugin:dialog|open");
   expect(dialogs.length).toBeGreaterThanOrEqual(1);
@@ -113,16 +113,16 @@ test("3-file import with a skipped-long row counts it and shows hours/albums", a
 
   await profile.getByRole("button", { name: "Import history" }).click();
 
-  // 5 rows read: 3 kept (a, skipped-long b, c), 1 short, 1 podcast/no-uri.
-  // Skipped-long COUNTS (stats.fm parity); only short/podcast drop.
+
+
   await expect(profile.getByText(/Imported 3 of 5/, { exact: false })).toBeVisible({ timeout: 10000 });
   await expect(profile.getByText(/1 short/, { exact: false })).toBeVisible();
   await expect(profile.getByText(/1 no-uri/, { exact: false })).toBeVisible();
   await expect(profile.getByText(/across 3 files/, { exact: false })).toBeVisible();
 
-  // Lifetime totals are honest: the skipped-long row lifts Streams.
-  // Default 4W slice holds the 3 imports (all within 28d) plus the 4
-  // recent-window recents = 7 streams; Hours + Albums tiles render.
+
+
+
   await expect(profile.getByText("Hours", { exact: true })).toBeVisible();
   await expect(profile.getByText("Albums", { exact: true })).toBeVisible();
   await expect(profile.getByText(/Includes imported Extended history\./)).toBeVisible();

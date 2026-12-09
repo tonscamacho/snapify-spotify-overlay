@@ -1,9 +1,9 @@
-// Profile range switching (Batch 2): the Timeframe menu maps 4 weeks /
-// 6 months / Lifetime to real Spotify time_range fetches (short_term /
-// medium_term / long_term) while Today / Week / 2026 re-fetch long_term and
-// slice the history store on the client with an honesty note. Rapid switches
-// settle on the last pick (200 ms gen guard), throttles show a banner with
-// Retry, and empty tops render honest empty states.
+
+
+
+
+
+
 import { test, expect, type Page } from "@playwright/test";
 import { stubTauri, commandsNamed, failNext } from "./tauri-mock";
 import {
@@ -58,14 +58,14 @@ test("4 weeks / 6 months / Lifetime request short / medium / long_term", async (
   for (const [value, label, timeRange, track] of cases) {
     await selectRange(profile, value);
     await expect(menu).toContainText(label);
-    // The 200 ms gen guard commits, then the three tops lists refetch.
+
     await expect
       .poll(async () => (await topTimeRanges(page)).join(","), { timeout: 10000 })
       .toContain(timeRange);
     await expect(profile).toContainText(track);
   }
 
-  // Lifetime content is the long window, not the 4W window.
+
   await expect(profile).not.toContainText(PROFILE_SHORT_TRACKS[0]);
   expect(await page.evaluate(() => localStorage.getItem("snapify-profile-range"))).toBe("lifetime");
 });
@@ -80,7 +80,7 @@ test("Today / Week / 2026 slice long_term on the client with an honesty note", a
   await expect(
     profile.getByText("Sliced from long-term tops plus recent streams. Not a Spotify range."),
   ).toBeVisible();
-  // Client filter: only today's stream survives.
+
   await expect(profile).toContainText("Today Spin");
   await expect(profile).not.toContainText("Ancient Spin");
 
@@ -99,7 +99,7 @@ test("Today / Week / 2026 slice long_term on the client with an honesty note", a
   await expect(profile).toContainText("Valentine Spin");
   await expect(profile).not.toContainText("Ancient Spin");
 
-  // Direct ranges owe no disclaimer.
+
   await selectRange(profile, "fourWeeks");
   await expect(profile.getByText("Not a Spotify range.")).toHaveCount(0);
   await expect(profile.getByText("Spotify has no year range.")).toHaveCount(0);
@@ -143,7 +143,7 @@ test("imported store names Extended history in the honesty note", async ({ page 
 test("rapid range switches settle on the last range (gen guard)", async ({ page }) => {
   const profile = await bootProfile(page);
 
-  // Two quick menu picks: the guard must commit only the last one.
+
   await selectRange(profile, "fourWeeks");
   await selectRange(profile, "lifetime");
   await expect
@@ -155,7 +155,7 @@ test("rapid range switches settle on the last range (gen guard)", async ({ page 
 });
 
 test("throttled tops show banners with Retry and recover", async ({ page }) => {
-  // Seed the pane hidden so the fault registers before the mount fetches.
+
   const hidden = {
     version: 3,
     preset: "custom",
@@ -165,7 +165,7 @@ test("throttled tops show banners with Retry and recover", async ({ page }) => {
   };
   await stubTauri(page, { layout: hidden, edit: true });
   await page.goto("/");
-  // All three tops lists (songs, artists, albums) hit the 429 on mount.
+
   await failNext(page, "get_my_top", "rate-limited: retry after 1s", 3);
   await page.getByTitle("Toggle Profile pane").click();
   const profile = page.locator('section[data-pane="profile"]');
@@ -174,7 +174,7 @@ test("throttled tops show banners with Retry and recover", async ({ page }) => {
 
   const banners = profile.locator(".throttled-note");
   await expect(banners.first()).toBeVisible({ timeout: 10000 });
-  // Stale content stays: the header still renders from get_me.
+
   await expect(profile.locator(".detail-head .detail-title")).toContainText(PROFILE_ME_NAME);
 
   const before = (await commandsNamed(page, "get_my_top")).length;
@@ -185,7 +185,7 @@ test("throttled tops show banners with Retry and recover", async ({ page }) => {
     await retries.first().click();
   }
   await expect(banners).toHaveCount(0, { timeout: 10000 });
-  // Full recovery across every section.
+
   await expect(profile).toContainText(PROFILE_SHORT_TRACKS[0]);
   await expect(profile).toContainText(PROFILE_SHORT_ALBUM);
   expect((await commandsNamed(page, "get_my_top")).length).toBeGreaterThan(before);
@@ -205,9 +205,9 @@ test("empty tops and recents render honest empty states", async ({ page }) => {
   await expect(profile.getByText("No top artists", { exact: true })).toBeVisible();
   await expect(profile.getByText("No top albums", { exact: true })).toBeVisible();
   await expect(profile.getByText("No recent streams", { exact: true })).toBeVisible();
-  // No tops and no streams means truly no genre data: the honest empty state.
+
   await expect(profile.getByText("No genres yet.", { exact: true })).toBeVisible();
-  // The header still renders: only the lists are empty.
+
   await expect(profile.locator(".detail-head .detail-title")).toContainText(PROFILE_ME_NAME);
   await page.screenshot({ path: "verify/web/test-results/profile-empty.png" });
 });

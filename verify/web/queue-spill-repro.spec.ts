@@ -1,24 +1,24 @@
 import { test, expect } from "@playwright/test";
 import { stubTauri, commandsNamed } from "./tauri-mock";
 
-// Queue spill repro (2.5.5): the queue's window controls and scroll content
-// must stay inside the queue pane box, expanded and collapsed.
-// Expanded 280/360/480 with a 25-item queue (forces the virtualized
-// scroller), plus the collapsed header-only contract:
-// - No horizontal overflow anywhere in the chain
-//   (scrollWidth <= clientWidth + 1 on body, scroller, rows).
-// - The virtual grid converges: the pinned row height matches the natural
-//   row height (unpinned clone) within 2 px, the ol spans total * rowH, and
-//   rendered rows tile exactly (no overlap, no drift). Before the fix the
-//   measure read the row's own inline height pin back, freezing ROW_GUESS
-//   (64) forever: dead air per row, a lying scrollbar, and row overlap in
-//   any environment whose natural rows exceed the guess.
-// - No painted spill: an elementFromPoint sweep just outside all four pane
-//   edges never lands inside the queue pane (below-fold rows are scroll
-//   overflow clipped by the scroller, not spill).
-// - Collapsed: body display none, header-only box (h <= 48), zero painted
-//   spill (locks the 2.5.0 specificity fix: the (0,4,0) hide still wins).
-// - The overlay region report covers the live pane box in both states.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 function layoutFor(w: number) {
   return {
@@ -62,7 +62,7 @@ async function gridReport(page) {
     const rows = Array.from(el.querySelectorAll("li.q")) as HTMLElement[];
     const tops = rows.map((r) => r.getBoundingClientRect().top);
     const rowH = rows.length ? rows[0].offsetHeight : -1;
-    // Natural height via an unpinned clone (independent of the inline pin).
+
     let natural = -1;
     if (rows[0]) {
       const c = rows[0].cloneNode(true) as HTMLElement;
@@ -74,9 +74,9 @@ async function gridReport(page) {
       natural = c.offsetHeight;
       c.remove();
     }
-    // Rows must tile the virtual grid exactly: uniform step, no overlap.
+
     const steps = tops.slice(1).map((t, i) => Math.round(t - tops[i]));
-    // Horizontal containment: no legitimate horizontal overflow exists.
+
     const eps = 1.5;
     const hOutside = rows.filter((r) => {
       const b = r.getBoundingClientRect();
@@ -102,7 +102,7 @@ async function gridReport(page) {
   });
 }
 
-/** Painted spill: points just outside every pane edge must never hit queue DOM. */
+
 async function paintedSpill(page): Promise<Array<object>> {
   return page.evaluate(() => {
     const pane = document.querySelector('section[data-pane="queue"]') as HTMLElement;
@@ -161,19 +161,19 @@ for (const w of [280, 360, 480]) {
 
     const rep: any = await gridReport(page);
     console.log(`QUEUE-GRID@${w}: ` + JSON.stringify(rep));
-    // No horizontal overflow anywhere in the chain.
+
     expect(rep.bodyScrollW).toBeLessThanOrEqual(rep.bodyClientW + 1);
     expect(rep.scrollScrollW).toBeLessThanOrEqual(rep.scrollClientW + 1);
     expect(rep.hOutside).toBe(0);
-    // The virtual grid converges on the natural row height.
+
     expect(Math.abs(rep.rowH - rep.natural)).toBeLessThanOrEqual(2);
     expect(rep.olH).toBe(`${25 * rep.rowH}px`);
     for (const s of rep.steps) expect(s).toBe(rep.rowH);
-    // Nothing paints outside the pane box.
+
     expect(await paintedSpill(page)).toEqual([]);
     await expectRegionCovers(page, rep.box);
 
-    // Scrolled-to-bottom tail obeys the same contract.
+
     await queue.locator(".queue-scroll").evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });

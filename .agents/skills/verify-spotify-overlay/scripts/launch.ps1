@@ -1,4 +1,4 @@
-# Launch: start vite, wait for :1420, start the app, wait for its window.
+
 $root = Split-Path (Split-Path (Split-Path (Split-Path $PSScriptRoot)))
 $rundir = Join-Path ([IO.Path]::GetTempPath()) "opencode/verify-run"
 New-Item -ItemType Directory -Path $rundir -Force | Out-Null

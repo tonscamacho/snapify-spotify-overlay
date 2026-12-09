@@ -100,7 +100,7 @@ describe("compact helpers", () => {
   it("keeps the player mini/full swap at 190 while the drag floor is 120", () => {
     expect(PLAYER_FULL_H).toBe(190);
     expect(getPaneMin("player")).toMatchObject({ h: 120 });
-    // 120-190 still reads compact (mini) with the same reach as before.
+
     expect(isCompactPane(400, 120, "player")).toBe(true);
     expect(isCompactPane(400, 189, "player")).toBe(true);
     expect(isCompactPane(400, 190, "player")).toBe(false);
@@ -140,12 +140,8 @@ describe("defaultLayoutFor", () => {
     const l = defaultLayoutFor(400, 300);
     expect(l.preset).toBe("compact");
     expect(l.panes).toHaveLength(2);
-    // Player on top, browse below, everything inside the 400x300 stage.
-    // Raw factory only: the player intrudes on the caption zone, so its
-    // y is funded from CAPTION_ZONE_H and its height gives back the
-    // offset (136 - 44 = 92), keeping the browse stack position. The
-    // boot-chain assertion below (nearest feasible small size) covers
-    // what clamp -> heal -> clamp does to this geometry.
+
+
     expect(l.panes[0]).toMatchObject({ id: "player", x: 8, y: CAPTION_ZONE_H, w: 340, h: 92 });
     expect(l.panes[1]).toMatchObject({ id: "browse", x: 8, y: 152, w: 384, h: 140 });
     for (const pane of l.panes) {
@@ -155,8 +151,8 @@ describe("defaultLayoutFor", () => {
   });
 
   it("scales the canvas by uiScale before placing the full preset", () => {
-    // 1280x800 at 1.3 => 984x615 logical: still the full preset, but
-    // placed inside the logical stage instead of the CSS pixels.
+
+
     const l = defaultLayoutFor(1280, 800, 1.3);
     expect(l.preset).toBe("full");
     expect(l.panes[0]).toMatchObject({ x: 540, y: CAPTION_ZONE_H, w: 420, h: 420 });
@@ -165,7 +161,7 @@ describe("defaultLayoutFor", () => {
 
   it("shrinks the lyrics pane when the canvas is short", () => {
     const l = defaultLayoutFor(1920, 600);
-    // H floors to 600, lyricsH = min(420, 600 - 48)
+
     expect(l.panes[0].h).toBe(420);
     const short = defaultLayoutFor(800, 600);
     expect(short.panes[0].h).toBe(420);
@@ -217,10 +213,8 @@ describe("clampLayoutToArea", () => {
   });
 
   it("keeps a 420-wide profile pane inside a 1920 stage at 125% uiScale", () => {
-    // Repro: x=1440 w=420 is legal at k=1 (right 1860) but the 1.25 zoom
-    // wrapper paints x=1800 w=525 (right 2325, 405px clipped). Clamping in
-    // logical px against the 1536-wide effective stage keeps the painted
-    // right edge at the viewport edge.
+
+
     const l = layout([
       { ...pane({ x: 1440, y: 24, w: 420, h: 560 }), id: "profile", type: "profile" },
     ]);
@@ -380,7 +374,7 @@ describe("snapSize", () => {
       800,
       { ...noEdges, west: true },
     );
-    // right = 602, min.w for player = 280 -> x = 602 - 280, w = 280
+
     expect(r.x).toBe(322);
     expect(r.w).toBe(280);
     expect(r.gv).toEqual([500]);
@@ -394,7 +388,7 @@ describe("snapSize", () => {
       800,
       { ...noEdges, north: true },
     );
-    // Bottom edge stays fixed: 340 - CAPTION_ZONE_H.
+
     expect(r.y).toBe(CAPTION_ZONE_H);
     expect(r.h).toBe(340 - CAPTION_ZONE_H);
     expect(r.gh).toEqual([CAPTION_ZONE_H]);
@@ -443,7 +437,7 @@ describe("pushLayoutUndo", () => {
     let stack: LayoutUndoEntry[] = [];
     for (let i = 0; i < 25; i++) stack = pushLayoutUndo(stack, entry(`p${i}`));
     expect(stack).toHaveLength(20);
-    // Oldest dropped, newest kept.
+
     expect(stack[0].panes[0].id).toBe("p5");
     expect(stack[19].panes[0].id).toBe("p24");
   });
@@ -495,11 +489,8 @@ describe("togglePaneVisibility", () => {
   });
 
   it("fresh-append cascade geometry clamps clear of the caption zone via clampPaneToArea (funnel only; App append sites covered by chrome-repro toggle-append test)", () => {
-    // Funnel only: this pins clampPaneToArea geometry for the raw
-    // cascade. The App toggle/reveal sites that feed it are covered by
-    // the chrome-repro toggle-append browser test. On a 400x300 stage
-    // the raw cascade (40,40,340x230) sits in the caption zone; the
-    // funnel must put it inside the stage and below the zone.
+
+
     const out = togglePaneVisibility([], "queue");
     const clamped = clampPaneToArea(out[out.length - 1], 400, 300);
     expect(clamped.y).toBe(CAPTION_ZONE_H);
@@ -548,7 +539,7 @@ describe("newPaneForType", () => {
 
 describe("clampPaneToArea", () => {
   it("pins a keyboard-nudged pane fully inside the east and south edges", () => {
-    // One 8px Alt+Arrow past the edge: the pane keeps its size, position pins.
+
     const out = clampPaneToArea(pane({ x: 1585, y: 815, w: 340, h: 230 }), 1920, 1040);
     expect(out).toMatchObject({ x: 1580, y: 810, w: 340, h: 230 });
   });
@@ -577,13 +568,12 @@ describe("clampPaneToArea", () => {
 
 describe("caption-zone reserve (top-right corner)", () => {
   it("reserves at least the shield size at the smallest uiScale", () => {
-    // The shield paints at fixed CSS px outside the zoom wrapper while
-    // panes live in logical px, so at k = UI_SCALE_MIN the painted
-    // reserve (logical reserve times k) must still cover the shield.
+
+
     expect(CAPTION_ZONE_W * UI_SCALE_MIN).toBeGreaterThanOrEqual(CAPTION_SHIELD_W);
     expect(CAPTION_ZONE_H * UI_SCALE_MIN).toBeGreaterThanOrEqual(CAPTION_SHIELD_H);
-    // Behavior, not just constants: a corner pane at y=0 clamps below
-    // the painted shield bottom at that scale.
+
+
     const out = clampPaneToArea(pane({ x: 700, y: 0, w: 300, h: 200 }), 1000, 800);
     expect(out.y * UI_SCALE_MIN).toBeGreaterThanOrEqual(CAPTION_SHIELD_H);
   });
@@ -604,8 +594,8 @@ describe("caption-zone reserve (top-right corner)", () => {
   });
 
   it("falls back to the plain clamp when the pane nearly fills the height", () => {
-    // Pushing below the zone would overflow the south edge (220-200 < CAPTION_ZONE_H),
-    // so the plain inside clamp stands: y stays 0, bottom stays in area.
+
+
     const out = clampPaneToArea(pane({ x: 700, y: 0, w: 300, h: 200 }), 1000, 220);
     expect(out.y).toBe(0);
     expect(out.y + out.h).toBeLessThanOrEqual(220);
@@ -621,13 +611,8 @@ describe("caption-zone reserve (top-right corner)", () => {
   });
 
   it("boot chain clamp -> heal -> clamp is overlap-free at the nearest feasible small size", () => {
-    // App boot runs clampLayoutToArea -> healPanesForDockForWidth ->
-    // clampLayoutToArea (App.tsx boot effect). At exactly 400x300 the
-    // constraints are infeasible: zone 52 + player floor 120 + browse
-    // compact floor 140 exceeds 300 before any gap, so the boot chain
-    // cannot be overlap-free there and the raw-factory pin above is
-    // the honest assertion for that size. 400x328 is the nearest
-    // feasible small size (52 + 120 + 8 + 140 + 8 = 328).
+
+
     const W = 400;
     const H = 328;
     const raw = defaultLayoutFor(W, H);
@@ -654,9 +639,8 @@ describe("caption-zone reserve (top-right corner)", () => {
 
 describe("dock-column survey (desktop single-row pill)", () => {
   it("centers the capped dock column on the 1920 reference stage", () => {
-    // DOCK_MAX_W must track the .dock max-width cap in App.css: the
-    // 15-child dock measures ~927 px intrinsic, so the 1000 px cap holds
-    // one row with slack while staying narrower than any >=1280 px stage.
+
+
     expect(DOCK_MAX_W).toBe(1000);
     expect(DOCK_CLEAR_Y).toBe(96);
     expect(dockColumnFor()).toEqual({ x: 460, w: 1000 });
@@ -670,8 +654,8 @@ describe("clearDockRow", () => {
   });
 
   it("leaves panes clear of the dock column byte-identical (deliberate placements)", () => {
-    // Far-right lyrics, far-left minimal player, below-band and
-    // on-the-line customs: none intersect the 460..1460 column above y96.
+
+
     const kept = [
       pane({ id: "lyr", type: "lyrics", x: 1476, y: 24, w: 420, h: 420 }),
       pane({ id: "min", x: 24, y: 24, w: 340, h: 236 }),
@@ -706,8 +690,8 @@ describe("deoverlapPanes", () => {
   });
 
   it("leaves non-overlapping and edge-touching panes alone", () => {
-    // Focus factory adjacency: lyrics bottom 404, player top 416 — a
-    // 12 px gap, not an overlap.
+
+
     const kept = [
       pane({ id: "lyr", type: "lyrics", x: 24, y: 24, w: 420, h: 380 }),
       pane({ id: "pl", x: 24, y: 416, w: 420, h: 190 }),
@@ -745,14 +729,14 @@ describe("deoverlapPanes", () => {
 
 describe("healPanesForDock", () => {
   it("clears the dock band first, then de-overlaps in one pass", () => {
-    // Stale pair persisted under the old two-row pill, overlapping each
-    // other as well as the dock.
+
+
     const out = healPanesForDock([
       pane({ id: "player", x: 600, y: 24, w: 360, h: 230 }),
       pane({ id: "queue", type: "queue", x: 700, y: 30, w: 360, h: 236 }),
     ]);
     expect(out[0]).toMatchObject({ x: 600, y: 96, w: 360, h: 230 });
-    // Queue clears the dock (96) then the player (96+230+8 = 334).
+
     expect(out[1]).toMatchObject({ x: 700, y: 334, w: 360, h: 236 });
   });
 
@@ -890,7 +874,7 @@ describe("togglePaneCollapsed", () => {  it("flips one pane and leaves siblings 
   });
 });
 
-/** Node has no localStorage: a Map-backed fake for the storage tests. */
+
 function stubStorage(seed: Record<string, string> = {}): Map<string, string> {
   const store = new Map(Object.entries(seed));
   (globalThis as unknown as { localStorage: unknown }).localStorage = {
@@ -984,9 +968,8 @@ describe("notch hover setting", () => {
 
 describe("profile pane minimum (Batch 2c contract)", () => {
   it("pins the profile content floor", () => {
-    // The tall profile pane (header + tiles + genres + grids + clocks +
-    // recents) needs room for its own chrome: 320x420, compacting to
-    // 220x140 on small stages.
+
+
     expect(PANE_MIN.profile).toEqual({ w: 320, h: 420 });
     expect(getPaneMin("profile")).toEqual({ w: 320, h: 420 });
     expect(getCompactPaneMin("profile")).toEqual({ w: 220, h: 140 });
@@ -1013,7 +996,7 @@ describe("profile pane minimum (Batch 2c contract)", () => {
 
 describe("resolution matrix (2.10.0 placement follow-up)", () => {
   it("centers the live dock column per stage width", () => {
-    // 1920 ref stays byte-identical; other widths shift with 94vw/1000 cap.
+
     expect(dockColumnForWidth(1920)).toEqual({ x: 460, w: 1000 });
     expect(dockColumnForWidth(1366)).toEqual({ x: (1366 - 1000) / 2, w: 1000 });
     expect(dockColumnForWidth(2560)).toEqual({ x: (2560 - 1000) / 2, w: 1000 });
@@ -1023,8 +1006,8 @@ describe("resolution matrix (2.10.0 placement follow-up)", () => {
   });
 
   it("leaves a 1920-legal probe alone at 1920 but clears it at live widths", () => {
-    // 1500,24 sits just right of the 1920 dock (460..1460): legal there,
-    // under the live dock everywhere else.
+
+
     const probe = [pane({ id: "l", type: "lyrics", x: 1500, y: 24, w: 360, h: 230 })];
     expect(clearDockRowForWidth(probe, 1920)).toEqual(probe);
     expect(clearDockRowForWidth(probe, 2560)[0]).toMatchObject({ x: 1500, y: 96 });
@@ -1033,9 +1016,8 @@ describe("resolution matrix (2.10.0 placement follow-up)", () => {
   });
 
   it("clears a clamped probe that slides inside the live column at 1366", () => {
-    // Clamp-then-heal order: 1500,24 clamps to 1006 at 1366 (y rises to the
-    // caption-zone bottom), which is inside the live 183..1183 column even
-    // though the unclamped x was not.
+
+
     const clamped = clampLayoutToArea(
       layout([pane({ id: "l", type: "lyrics", x: 1500, y: 24, w: 360, h: 230 })]),
       1366,
@@ -1047,8 +1029,8 @@ describe("resolution matrix (2.10.0 placement follow-up)", () => {
   });
 
   it("divides the live dock column by uiScale before comparing", () => {
-    // At k=1.25 the CSS dock 460..1460 is 368..1168 logical: a logical
-    // 1500,24 probe stays clear, a logical 600,24 probe still clears.
+
+
     const wide = [pane({ x: 1500, y: 24, w: 360, h: 230 })];
     expect(clearDockRowForWidth(wide, 1920, 1.25)).toEqual(wide);
     const stale = [pane({ x: 600, y: 24, w: 360, h: 230 })];
@@ -1057,7 +1039,7 @@ describe("resolution matrix (2.10.0 placement follow-up)", () => {
 
   it("skips top clearance on narrow effective stages (bottom dock)", () => {
     const top = [pane({ x: 100, y: 24, w: 300, h: 200 })];
-    // 400 CSS px at k=1 is narrow (<480): dock lives at the bottom.
+
     expect(clearDockRowForWidth(top, 400)).toEqual(top);
     expect(healPanesForDockForWidth(top, 400)).toEqual(top);
   });

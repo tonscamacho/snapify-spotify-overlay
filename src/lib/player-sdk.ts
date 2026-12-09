@@ -39,31 +39,16 @@ function clampPercent(p: number): number {
   return Math.min(100, Math.max(0, p));
 }
 
-/** Perceptual parity: the Spotify apps render `volume_percent` through a
- *  logarithmic/top-heavy taper (community report: slider 50 sounds like ~25%
- *  perceived; raw curve ≈ power-law), while the Web Playback SDK `setVolume`
- *  gain is linear. A linear `percent / 100` therefore sounds substantially
- *  louder on the overlay than the same percent in the Spotify app.
- *  Squaring the fractional slider position (`(p/100)^2`) reproduces the
- *  native taper at the SDK boundary so equal percent = equal loudness.
- *  Boundaries are exact: 0 -> 0, 100 -> 1, mute (0) -> 0. */
 export function percentToSdkGain(percent: number): number {
   const f = clampPercent(percent) / 100;
   return f * f;
 }
 
-/** Inverse of {@link percentToSdkGain} for diagnostics only. Runtime never
- *  reads SDK gain back into the slider (slider truth stays the cloud
- *  `volume_percent`); exported so tests can prove the round-trip. */
 export function sdkGainToPercent(gain: number): number {
   const g = clampGain(gain);
   return Math.round(Math.sqrt(g) * 100);
 }
 
-/** Curve a 0-1 fractional slider position to the linear SDK gain that sounds
- *  like the same percent on a native Spotify app. `ensurePlayer` callers pass
- *  `(volume_percent ?? 50) / 100` and `volumeCb` passes `v / 100`, so both
- *  funnel through here and stay in parity with `api.volume(percent)`. */
 function curveFraction(fraction: number): number {
   const f = clampGain(fraction);
   return f * f;
@@ -94,10 +79,6 @@ async function freshToken(): Promise<string> {
   return invoke<string>("get_fresh_token");
 }
 
-/** Create/resume the player. Call inside a user gesture (autoplay policy).
- *  The local gain seeds from the caller's 0-1 fractional slider position,
- *  curved through {@link percentToSdkGain} parity so overlay playback starts
- *  at the loudness Spotify already shows, never a fixed blast. */
 export async function ensurePlayer(initialVolume?: number): Promise<string | null> {
   if (ready && deviceId) return deviceId;
   try {
@@ -122,11 +103,6 @@ export async function ensurePlayer(initialVolume?: number): Promise<string | nul
         if (!id) return;
         deviceId = id;
         ready = true;
-        // Never steal sound (R1): register the overlay as the active
-        // device only when nothing is already playing elsewhere. A live
-        // session on another device keeps the sound; an empty or paused
-        // session lets the overlay become active. The ready signal emits
-        // either way so the single overlay row still appears.
         void invoke<unknown>("get_player")
           .then((raw) => {
             if (!shouldRegisterOverlayDevice(raw)) return;
@@ -165,17 +141,11 @@ export async function ensurePlayer(initialVolume?: number): Promise<string | nul
   }
 }
 
-/** Mirror the volume slider into the local player gain. `v` is the 0-1
- *  fractional slider position (callers pass `volume_percent / 100`); it is
- *  curved to perceptual parity so the room hears what the percent shows.
- *  The Web API volume call moves server-side state; this moves the air in
- *  the room. Safe to call any time: a missing player is a silent no-op. */
 export function setSdkVolume(v: number): void {
   if (!player) return;
   try {
     void player.setVolume(curveFraction(v));
   } catch {
-    // A half-torn-down player must never break the slider.
   }
 }
 
@@ -183,25 +153,16 @@ export function teardownPlayer(): void {
   try {
     player?.disconnect();
   } catch {
-    // Idempotent teardown.
   }
   player = null;
   deviceId = null;
   ready = false;
 }
 
-/** True once the headless player connected and registered its device id.
- *  Lets warm transport presses skip the full ensurePlayer path (Track B):
- *  a known live device plays at once, while a missing or stale device
- *  still runs SDK load, waitReady, connect, and transfer. */
 export function isSdkReady(): boolean {
   return ready && deviceId !== null;
 }
 
-/** Local fast lane for play/pause (Track B probe). Resolves the audible
- *  state on the overlay device at once; callers still confirm through the
- *  cloud, so a local miss self-corrects on the next fetch. Rejects when
- *  the SDK player is not live. Next/previous stay cloud-only. */
 export async function sdkResume(): Promise<void> {
   if (!player || !ready) throw new Error("SDK player not ready");
   await player.resume();

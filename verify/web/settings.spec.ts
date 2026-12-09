@@ -71,8 +71,8 @@ function emitShortcut(page: Page, event: string) {
   }, event);
 }
 
-// Shortcut listeners register in a mount effect; the first player poll
-// resolving proves boot finished, so one-shot emits never fire into the void.
+
+
 async function emitWhenReady(page: Page, event: string) {
   await expect
     .poll(async () => (await commandsNamed(page, "get_player")).length, { timeout: 10000 })
@@ -116,7 +116,7 @@ test("seek chords jump ±10s from the live position", async ({ page }) => {
 });
 
 test("like chord removes the saved track and toasts", async ({ page }) => {
-  // The mock reports every URI as saved, so the toggle removes.
+
   await emitWhenReady(page, "shortcut-like");
   await expect
     .poll(async () => (await commandsNamed(page, "library_remove")).length, { timeout: 10000 })
@@ -223,7 +223,7 @@ test("playback device rows transfer on tap and remember", async ({ page }) => {
   await expect(panel.getByRole("button", { name: "Refresh devices" })).toBeVisible();
   await page.screenshot({ path: "verify/web/test-results/settings-device.png" });
 
-  // A single tap on the row transfers at once: no confirm button.
+
   await panel.locator(".device-cell", { hasText: "Verify Speaker" }).click();
   await expect
     .poll(async () => (await commandsNamed(page, "transfer_playback")).length, { timeout: 10000 })
@@ -241,8 +241,8 @@ test("playback device rows transfer on tap and remember", async ({ page }) => {
 });
 
 test("stale overlay registrations collapse into a single row", async ({ page }) => {
-  // A previous session left a same-named registration behind: the panel
-  // must still show the overlay exactly once.
+
+
   await stubTauri(page, {
     edit: true,
     fixtures: {

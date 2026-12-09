@@ -10,7 +10,7 @@ export const TRACK_URI = "spotify:track:verify-track-01";
 export const DEVICE_ID = "dev-verify-1";
 export const APP_VERSION = "9.9.9-verify";
 
-/** 1px PNG data URI: exercises cover art + ambient tint with zero network. */
+
 export const COVER_DATA_URI =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -30,7 +30,7 @@ export const CUES: LyricCueFixture[] = [
   { t: 120000, text: "Dawn rewinds the radio" },
 ];
 
-/** Active cue for TRACK_PROGRESS_MS (65 s): index 4. */
+
 export const ACTIVE_LINE = "Halfway home we sing along";
 export const ACTIVE_CUE_T = 60000;
 
@@ -51,15 +51,11 @@ export interface VerifyFixtures {
     cached: boolean;
   };
   me: unknown;
-  /** Per-time_range top windows. The tauri mock branches get_my_top on the
-   *  timeRange arg: short_term -> topShort, medium_term -> topMedium,
-   *  long_term (or legacy null) -> topLong. Each window carries the artists
-   *  and tracks pages so kind selects within the window. */
+
   topShort: unknown;
   topMedium: unknown;
   topLong: unknown;
-  /** Recently-played page: items are [{ track, played_at }] (not a bare
-   *  track list) so the mock returns the real Spotify shape. */
+
   recentPlays: unknown;
   playlists: unknown;
   savedTracks: unknown;
@@ -76,8 +72,7 @@ export interface VerifyFixtures {
   showDetail: unknown;
   audiobookDetail: unknown;
   search: unknown;
-  /** History flag for get_history_stats. When true the mock reports an
-   *  imported store so the honesty note names Extended history. */
+
   historyHasImported?: boolean;
 }
 
@@ -242,10 +237,7 @@ export function buildFixtures(overrides: Partial<VerifyFixtures> = {}): VerifyFi
   return { ...base, ...overrides };
 }
 
-/** Profile pane windows (Batch 2c). Top artists carry genres + images,
- *  top tracks carry duration_ms, recent plays carry played_at + duration_ms,
- *  and me carries an avatar image. played_at stamps span the client-slice
- *  windows (today / week / 2026) so range specs can assert filtering. */
+
 export const PROFILE_ME_NAME = "Verify User";
 export const PROFILE_ME_ID = "verify-user";
 
@@ -344,10 +336,7 @@ function recentEntry(
   };
 }
 
-/** Seven streams across the slice windows: today (1h ago), week (2d + 6d
- *  ago), fourWeeks-only (20d), sixMonths-only (100d), 2026-only (Valentine's
- *  2026), and lifetime-only (May 2024). Durations are real so stats tiles
- *  derive minutes; names are unique per window for filter assertions. */
+
 export function buildRecentPlays(now: number = Date.now()) {
   const items = [
     recentEntry("rec-today", "Today Spin", "Short Band One", now - 3600000, 200000),
@@ -371,7 +360,7 @@ export const PROFILE_RECENT_NAMES = [
   "Ancient Spin",
 ];
 
-/** Minimal preset layout used to seed localStorage for layout specs. */
+
 export const MINIMAL_LAYOUT = {  version: 3,
   preset: "minimal",
   panes: [

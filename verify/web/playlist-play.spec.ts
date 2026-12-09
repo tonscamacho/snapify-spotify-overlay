@@ -72,7 +72,7 @@ test("playlist follow toggles optimistically", async ({ page }) => {
   await expect
     .poll(async () => (await commandsNamed(page, "follow_put")).length, { timeout: 10000 })
     .toBeGreaterThan(0);
-  // Accessible name flips to Unfollow while the label reads Following.
+
   await expect(browse.getByRole("button", { name: "Unfollow", exact: true })).toBeVisible();
   await expect(browse).toContainText("Following ✓");
 });
@@ -87,7 +87,7 @@ test("track rows open detail where Save reconciles against the server", async ({
   });
   await browse.getByRole("button", { name: "Open Fixture Anthem" }).click();
   await expect(browse.locator(".detail-title")).toContainText("Fixture Anthem");
-  // The mock library is saved, so reconcile flips Save to Remove on load.
+
   const remove = browse.getByRole("button", { name: "Remove from your library" });
   await expect(remove).toBeVisible({ timeout: 10000 });
   await remove.click();
@@ -128,11 +128,11 @@ test("search records recents locally and pages past the first window", async ({ 
   await browse.getByLabel("Search Spotify").fill("page band");
 
   await expect(browse).toContainText("Page Song 1");
-  // Recents sit above the results, local only.
+
   await expect(browse.getByLabel("Recent searches", { exact: true })).toContainText("page band");
 
-  // A full first window fires the sentinel for page two (offset 10); the
-  // duplicate guard stops paging there and merges without doubling rows.
+
+
   await browse.locator(".sentinel").first().scrollIntoViewIfNeeded();
   await expect
     .poll(async () => (await commandsNamed(page, "search")).length, { timeout: 10000 })
@@ -158,8 +158,8 @@ test("artist detail backfills top songs from search and marks the source", async
 });
 
 test("episode detail carries a show-notes link", async ({ page }) => {
-  // The mock episode endpoint returns the trackDetail fixture verbatim, so
-  // shape it like the episode the UI asked for.
+
+
   await stubTauri(page, {
     edit: true,
     fixtures: {
@@ -251,7 +251,7 @@ test("player heart reconciles against the server on load", async ({ page }) => {
   await page.goto("/");
   const player = page.locator('section[data-pane="player"]');
   await expect(player.getByText("Fixture Anthem")).toBeVisible();
-  // The mock library holds the track, so the heart settles pressed.
+
   const heart = player.getByRole("button", { name: "Remove from library" });
   await expect(heart).toBeVisible({ timeout: 10000 });
   await heart.click();
@@ -260,12 +260,12 @@ test("player heart reconciles against the server on load", async ({ page }) => {
     .toBeGreaterThan(0);
 });
 
-// Friend / public playlist tracks via the alternate source (GO-gate): at the
-// mock boundary the backend's embed success surfaces as the normal
-// get_playlist_items payload, so failNext 403 once proves the recoverable
-// half (wall-or-tracks race, Retry renders rows, Play intact), while a
-// persistent 403 proves the fallback half (embed unavailable → honest wall
-// with Play + Retry + Open in Spotify, never invented rows).
+
+
+
+
+
+
 const FRIEND_403 = "get_playlist_items failed: 403 Restriction violated";
 
 async function openFriendPlaylist(page: Page) {
@@ -308,8 +308,8 @@ test("friend playlist 403 recovers to tracks on retry", async ({ page }) => {
 
   const rows = browse.locator("ol.queue li.q");
   const wall = browse.getByText("Tracks unavailable");
-  // The alternate source may render rows directly; otherwise the wall shows
-  // first and Retry recovers. Accept either order.
+
+
   await expect
     .poll(
       async () => ((await rows.count()) > 0 ? "tracks" : (await wall.count()) > 0 ? "wall" : "pending"),
@@ -346,8 +346,8 @@ test("friend playlist embed failure keeps the honest wall", async ({ page }) => 
     },
   });
   await page.goto("/");
-  // Every items call fails: the alternate source is unavailable too, so the
-  // wall must survive instead of inventing tracks.
+
+
   await failNext(page, "get_playlist_items", FRIEND_403, 99);
   const browse = await openFriendPlaylist(page);
 

@@ -295,9 +295,8 @@ describe("session dead signal", () => {
   it("keeps the session for transient refresh and throttle noise", () => {
     expect(isSessionDead("token refresh transient: accounts hiccup")).toBe(false);
     expect(isSessionDead("token refresh transient: 503 Service Unavailable")).toBe(false);
-    // The transient wrapper body can echo an `invalid_grant`-like
-    // substring (Rust classifies `invalid_grant_extra` as Transient):
-    // the prefix is authoritative, so the session stays alive.
+
+
     expect(isSessionDead('token refresh transient: {"error":"invalid_grant_extra"}')).toBe(false);
     expect(
       isSessionDead('token refresh transient: {"error":"invalid_grant","error_description":"revoked"}'),

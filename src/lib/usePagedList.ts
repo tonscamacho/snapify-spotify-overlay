@@ -3,15 +3,9 @@ import { isThrottledError as isThrottleErrorTyped } from "./spotify";
 
 export interface Page<T, C> {
   items: T[];
-  /** Cursor for the next page, or null when exhausted. */
   next: C | null;
 }
 
-/** Cursor-generic infinite list. Offset paging adapts as
- *  cursor=number; keyset paging (followed artists) as cursor=string.
- *  One IntersectionObserver sentinel per list; renders only fire on
- *  threshold crossings and page arrivals, never per scroll pixel. */
-/** Single routing point: all throttle detection goes through spotify.ts. */
 function isThrottledError(m: unknown): boolean {
   return isThrottleErrorTyped(m);
 }
@@ -31,11 +25,6 @@ export function usePagedList<T, C>(
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const cursorRef = useRef<C | null>(null);
   const loadingRef = useRef(false);
-  // Exhausted guard: once a page arrives with next:null the cursor stays
-  // null, so a sentinel re-fire must not re-fetch the same page and append
-  // duplicates. State alone is async; the ref gates synchronously.
-  // exhaustedRef distinguishes a terminal next:null (retry is a no-op) from
-  // a terminal error (manual retry re-arms one attempt).
   const hasMoreRef = useRef(true);
   const exhaustedRef = useRef(false);
   const fetcherRef = useRef(fetcher);
@@ -80,11 +69,8 @@ export function usePagedList<T, C>(
   }, [pageSize, maxItems]);
 
   const retry = useCallback(() => {
-    // Exhausted lists have nothing to retry; keep the guard shut so a
-    // stray retry cannot re-fetch page one and duplicate keys.
     if (exhaustedRef.current) return;
     setThrottled(null);
-    // Terminal errors park hasMore false; a manual retry re-arms one attempt.
     hasMoreRef.current = true;
     setHasMore(true);
     void loadMore();

@@ -16,44 +16,20 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-/// Window-level placement for the overlay surface.
-///
-/// The overlay is a maximized transparent always-on-top window: panes are
-/// laid out against the full monitor work area (1920x1080 on a 1080p
-/// display). Tauri applies `maximized:true` at creation, but every runtime
-/// restore path (`show`/`unminimize` after hide, login gate, tray,
-/// single-instance) can leave the window in its restored 1280x800 rect at
-/// the OS cascade position — panes render, but the whole window is
-/// misplaced on the monitor.
-///
-/// Re-asserting placement is idempotent: `center` lands a cascaded restore
-/// on the current monitor, `maximize` fills that monitor's work area
-/// (taskbar excluded, `fullscreen:false` preserved so the game stays
-/// visible). Transparent / decorations / click-through behavior is
-/// untouched. Only call on a show/restore transition or boot; never on a
-/// bare mode flip (a redundant maximize flashes a maximized window).
 fn ensure_overlay_placement(win: &tauri::WebviewWindow) {
     let _ = win.center();
-    // Skip the redundant WM round-trip while already maximized: each
-    // maximize restyles a maximized window and flashes the compositor.
     if !win.is_maximized().unwrap_or(true) {
         let _ = win.maximize();
     }
 }
 
 fn toggle_interactive(app: &tauri::AppHandle) {
-    // Never hide the window here. Hiding/showing a maximized always-on-top
-    // transparent window drops exclusive-fullscreen games out of focus and
-    // flashes the desktop compositor. Keep the window visible and let the
-    // frontend flip click-through instead.
     if let Some(win) = app.get_webview_window("main") {
         if !win.is_visible().unwrap_or(true) {
             let _ = win.show();
             ensure_overlay_placement(&win);
-            // Re-apply region stored while hidden (apply_region skips hidden windows).
             crate::overlay::apply_region(app);
         }
-        // Deliberately no set_focus: focusing steals the game on every toggle.
     }
     let _ = app.emit("overlay-toggle-active", ());
 }
@@ -65,11 +41,8 @@ fn toggle_visibility(app: &tauri::AppHandle) {
             let _ = win.hide();
         } else {
             let _ = win.show();
-            // Re-assert maximized placement: a restored show leaves the
-            // 1280x800 rect misplaced on a 1080p monitor.
             ensure_overlay_placement(&win);
             crate::overlay::apply_region(app);
-            // Deliberately no set_focus: showing must not steal the game.
         }
         let _ = app.emit("overlay-visibility-changed", !visible);
     }
@@ -80,26 +53,16 @@ fn toggle_visibility_cmd(app: tauri::AppHandle) {
     toggle_visibility(&app);
 }
 
-/// Re-shows a hidden window after login. Login never flips visibility
-/// itself, so a window hidden before auth (dock Hide, tray, hotkey,
-/// `--minimized`) would otherwise stay hidden with the frontend still
-/// believing `visible === true`.
 #[tauri::command]
 fn show_window(app: tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();
         ensure_overlay_placement(&win);
         crate::overlay::apply_region(&app);
-        // Deliberately no set_focus: showing must not steal the game.
         let _ = app.emit("overlay-visibility-changed", true);
     }
 }
 
-/// Login gate window behavior. The gate lives inside the same fullscreen
-/// transparent window, so while logged out the window drops always-on-top
-/// (it must not pin itself over the game) and takes focus for the login
-/// click. Once logged in, always-on-top returns and focus stays with
-/// whatever the user was doing.
 #[tauri::command]
 fn set_login_window(app: tauri::AppHandle, logged_out: bool) {
     if let Some(win) = app.get_webview_window("main") {
@@ -201,24 +164,16 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            // A second launch focuses the live window instead of silently
-            // exiting. show() first so a hidden window never swallows the
-            // relaunch without a trace.
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.show();
                 crate::overlay::apply_region(app);
                 let _ = win.unminimize();
-                // A relaunch restore can unminimize into the restored
-                // 1280x800 rect: re-assert maximized placement before focus.
                 ensure_overlay_placement(&win);
                 let _ = win.set_focus();
             }
         }))
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            // Autostart relaunches with `--minimized`; `setup` hides the
-            // window below so boot never flashes over a game. The tray
-            // icon restores it.
             Some(vec!["--minimized"]),
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -274,25 +229,11 @@ pub fn run() {
         .manage(overlay::OverlayState::default())
         .setup(|app| {
             auth::restore_session(&app.handle());
-            // Boot click-through so a launch over a game never eats input
-            // before the frontend effect runs.
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.set_ignore_cursor_events(true);
-                // Window-level placement: the config's `maximized:true`
-                // should already fill the monitor work area, but an OS
-                // cascade / restored rect (1280x800) still misplaces the
-                // whole window on a 1080p display. Re-assert center+maximize
-                // once at boot so first paint covers the work area.
-                // (`--minimized` hides just below; its restore paths
-                // re-assert placement on show.)
                 if !std::env::args().any(|a| a == "--minimized") {
                     ensure_overlay_placement(&win);
                 }
-                // Phase 5 desktop frost deliberately deferred: this window is
-                // maximized and transparent so the game shows through the gaps.
-                // A window-wide Mica/Acrylic/Vibrancy effect would frost the
-                // whole screen, hiding the game. Cards carry their own CSS
-                // frost plus the Chromium lens instead.
             }
             let map = keybinds::load_map(&app.handle());
             app.manage(keybinds::KeybindStore(Mutex::new(map.clone())));
@@ -301,8 +242,6 @@ pub fn run() {
             }
             let shortcut_issues = register_shortcuts(&app.handle(), &map);
             app.manage(keybinds::KeybindIssues(Mutex::new(shortcut_issues)));
-            // `--minimized` (autostart or manual) starts hidden: no boot
-            // flash over a game, tray restores on demand.
             if std::env::args().any(|a| a == "--minimized") {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.hide();

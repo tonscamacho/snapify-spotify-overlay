@@ -20,7 +20,7 @@ describe("PendingQueue", () => {
     const r2 = q.enqueue("play", second, "Play");
     expect(r2.coalesced).toBe(true);
     expect(q.size()).toBe(1);
-    // Idempotency keys are unique per enqueue even when coalesced.
+
     expect(r1.entry.idempotencyKey).not.toBe(r2.entry.idempotencyKey);
 
     const results = await q.flush();
@@ -42,7 +42,7 @@ describe("PendingQueue", () => {
     expect(results).toHaveLength(2);
     expect(play).toHaveBeenCalledTimes(1);
     expect(next).toHaveBeenCalledTimes(1);
-    // Second flush is empty: never fires twice.
+
     expect(await q.flush()).toHaveLength(0);
     expect(play).toHaveBeenCalledTimes(1);
   });
@@ -55,7 +55,7 @@ describe("PendingQueue", () => {
       await new Promise((r) => setTimeout(r, 10));
     });
     const [a, b] = await Promise.all([q.flush(), q.flush()]);
-    // Exactly one flush owns the batch; the loser drains nothing.
+
     expect(a.length + b.length).toBe(1);
     expect(calls).toBe(1);
   });
@@ -129,7 +129,7 @@ describe("ActionGate", () => {
     const g = new ActionGate();
     expect(g.enter("next")).toBe(true);
     expect(g.isInflight("next")).toBe(true);
-    // Same slot busy; other slots unaffected.
+
     expect(g.enter("next")).toBe(false);
     expect(g.enter("prev")).toBe(true);
     expect(g.enter("playPause")).toBe(true);
@@ -142,8 +142,8 @@ describe("ActionGate", () => {
     const g = new ActionGate();
     const order: string[] = [];
     expect(g.enter("next")).toBe(true);
-    // Three rapid presses while one is in flight: the first two park, the
-    // third replaces the second (latest wins) instead of queueing twice.
+
+
     expect(g.enter("next")).toBe(false);
     g.parkTrailing("next", async () => {
       order.push("second");
@@ -156,10 +156,10 @@ describe("ActionGate", () => {
     const trailing = g.release("next");
     expect(trailing).not.toBe(null);
     await trailing!();
-    // First ran, then exactly one trailing run in order.
+
     expect(order).toEqual(["first", "third"]);
     expect(g.hasTrailing("next")).toBe(false);
-    // Releasing an idle slot yields nothing: never fires twice.
+
     expect(g.release("next")).toBe(null);
   });
 });
@@ -174,17 +174,17 @@ describe("applyOptimisticTransport", () => {
     const preved = applyOptimisticTransport(base, "prev");
     const seeked = applyOptimisticTransport(base, "seek", 12000);
     const wallMs = performance.now() - t0;
-    // The visual update is a pure sync transform: five presses cost a
-    // fraction of a frame, nowhere near the 200 ms budget.
+
+
     expect(wallMs).toBeLessThan(200);
     expect(paused.isPlaying).toBe(false);
     expect(played.isPlaying).toBe(true);
-    // Next/previous reset progress at press time; the confirm fetch lands
-    // the real track later.
+
+
     expect(nexted.progressMs).toBe(0);
     expect(preved.progressMs).toBe(0);
     expect(seeked.progressMs).toBe(12000);
-    // Untouched fields survive the spread.
+
     expect(nexted.track).toBe(base.track);
     expect(nexted.deviceId).toBe("dev-1");
   });
@@ -196,7 +196,7 @@ describe("shiftQueueForNext", () => {
     const shifted = shiftQueueForNext(q);
     expect(shifted.current?.name).toBe("a");
     expect(shifted.upcoming.map((t) => t.name)).toEqual(["b"]);
-    // Input untouched (rollback-safe snapshot).
+
     expect(q.current?.name).toBe("now");
     expect(q.upcoming).toHaveLength(2);
   });

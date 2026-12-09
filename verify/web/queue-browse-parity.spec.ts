@@ -1,18 +1,18 @@
 import { test, expect } from "@playwright/test";
 import { stubTauri, commandsNamed } from "./tauri-mock";
 
-// Queue/browse scroll parity (2.5.6): the queue's virtualized scroller must
-// follow the browse pane-body pattern byte-for-byte — container chain (one
-// scroller per pane, inner ol fills without nesting), overflow-x/y,
-// scrollbar-gutter, padding, sticky headers, ::-webkit-scrollbar
-// width/thumb/track, scrollbar-width/color, hover, glass/pastel/overlay
-// tinting — while keeping virtualization, the 120 drag floor, and the mini
-// contracts untouched. Expanded 280/360/480 side-by-side plus the collapsed
-// header-only contract. Screenshots land in docs/bug-reports/2.5.6/.
+
+
+
+
+
+
+
+
 
 function layoutFor(w: number) {
-  // Equal widths on purpose: --pad-pane is container-relative (cqw), so
-  // only same-width panes can resolve byte-identical scrollport metrics.
+
+
   return {
     version: 3,
     preset: "custom",
@@ -72,8 +72,8 @@ async function parityReport(page) {
       sbColor: s.getPropertyValue("scrollbar-color"),
       bg: s.backgroundColor,
     });
-    // Stylesheet scan: which scroller selectors carry the webkit
-    // width/thumb rules (browse pattern) and the shared hover reveal.
+
+
     const found = {
       widthQueue: false,
       thumbQueue: false,
@@ -88,7 +88,7 @@ async function parityReport(page) {
     };
     const walk = (rules: CSSRuleList) => {
       for (const r of Array.from(rules)) {
-        if (r.type === 4 /* MEDIA */ || r.type === 11 /* SUPPORTS */) {
+        if (r.type === 4  || r.type === 11 ) {
           walk((r as CSSGroupingRule).cssRules);
           continue;
         }
@@ -219,8 +219,8 @@ for (const w of [280, 360, 480]) {
     await expect(queue).toContainText("Long Queue 1");
     await page.waitForTimeout(400);
 
-    // Force the browse body to overflow so both scrollers actually scroll:
-    // filler rows appended after the library list, removed never (spec-only).
+
+
     await browse.locator(".pane-body").evaluate((el) => {
       if (el.querySelector("[data-parity-filler]")) return;
       const fill = document.createElement("div");
@@ -237,22 +237,22 @@ for (const w of [280, 360, 480]) {
     const rep: any = await parityReport(page);
     console.log(`QUEUE-BROWSE-PARITY@${w}: ` + JSON.stringify(rep));
 
-    // One scroller per pane: the queue body stays a flex column with no
-    // scroll of its own; the virtualized viewport owns the scroll.
+
+
     expect(rep.queueBody.overflow).toBe("hidden");
     expect(rep.queueOl.virtualized).toBe("true");
     expect(rep.queueOl.total).toBe("25");
-    // Inner lists fill instead of nesting: no nested scroller in either pane.
+
     expect(rep.queueOl.overflow).toBe("visible");
     expect(rep.browseOl.overflow).toBe("visible");
 
-    // Scroller metrics identical: overflow-x/y, gutter, scrollbar-width/
-    // color, scroller background. Padding is container-relative (cqw) and
-    // the browse pane floors at 300px, so at 280 the resolved px legitimately
-    // differ: each side must equal its own container's clamp expectation,
-    // and both declarations must be the same var(--pad-pane) token
-    // (byte-for-byte at the rule level). Track stays default on both
-    // (no explicit track rule anywhere: parity is both-absent).
+
+
+
+
+
+
+
     expect(rep.queue.overflowX).toBe(rep.browse.overflowX);
     expect(rep.queue.overflowY).toBe(rep.browse.overflowY);
     expect(rep.queue.overflowY).toBe("auto");
@@ -260,14 +260,14 @@ for (const w of [280, 360, 480]) {
     expect(rep.queue.gutter).toBe("stable");
     expect(rep.found.padDeclQueue).toBe(true);
     expect(rep.found.padDeclBrowse).toBe(true);
-    // Inline padding lives on the viewport itself (full-bleed, like the
-    // sticky headers): each side equals its own container's clamp.
+
+
     for (const side of ["padL", "padR"]) {
       expect(Math.abs(parseFloat(rep.queue[side]) - rep.queuePadExpected)).toBeLessThanOrEqual(0.06);
       expect(Math.abs(parseFloat(rep.browse[side]) - rep.browsePadExpected)).toBeLessThanOrEqual(0.06);
     }
-    // Block padding lives on the body (same var): the viewport carries
-    // none, and the per-side total (body + viewport) equals browse.
+
+
     expect(rep.queue.padT).toBe("0px");
     expect(rep.queue.padB).toBe("0px");
     expect(Math.abs(parseFloat(rep.queueBody.padT) - rep.queuePadExpected)).toBeLessThanOrEqual(0.06);
@@ -275,8 +275,8 @@ for (const w of [280, 360, 480]) {
     if (rep.queuePaneW === rep.browsePaneW) {
       expect(rep.queue.padR).toBe(rep.browse.padR);
       expect(rep.queue.padL).toBe(rep.browse.padL);
-      // Per-side totals agree at equal widths: inline is viewport padding,
-      // block is body padding + (zero) viewport padding.
+
+
       expect(parseFloat(rep.queueBody.padT) + parseFloat(rep.queue.padT)).toBe(parseFloat(rep.browse.padT));
       expect(parseFloat(rep.queueBody.padB) + parseFloat(rep.queue.padB)).toBe(parseFloat(rep.browse.padB));
     }
@@ -284,26 +284,26 @@ for (const w of [280, 360, 480]) {
     expect(rep.queue.sbColor).toBe(rep.browse.sbColor);
     expect(rep.queue.bg).toBe(rep.browse.bg);
 
-    // Webkit scrollbar pattern ported: 5px width + shared thumb on the
-    // queue viewport, same as the pane body. Track stays default on both
-    // (no explicit track rule anywhere: parity is both-absent).
+
+
+
     expect(rep.found.widthBrowse).toBe(true);
     expect(rep.found.thumbBrowse).toBe(true);
     expect(rep.found.widthQueue).toBe(true);
     expect(rep.found.thumbQueue).toBe(true);
     expect(rep.found.trackQueue).toBe("");
 
-    // Hover reveal is one shared rule, never forked per pane.
+
     expect(rep.found.rowHover).toBe(true);
-    // Glass/pastel per-pane sticky tints survive for both headers.
+
     expect(rep.found.glassQueueHead).toBe(true);
     expect(rep.found.glassBrowseTabs).toBe(true);
 
-    // Sticky headers: same position, same container-relative offset, same
-    // surface, same text inset — queue keeps its section head while rows
-    // scroll beneath it, exactly like the browse tab bar. Offsets resolve
-    // per-container, so compare against each pane's own expectation, with
-    // strict cross-pane equality only at equal widths.
+
+
+
+
+
     expect(rep.headers.queuePos).toBe("sticky");
     expect(rep.headers.queuePos).toBe(rep.headers.browsePos);
     expect(rep.headers.queueBg).toBe(rep.headers.browseBg);
@@ -314,8 +314,8 @@ for (const w of [280, 360, 480]) {
       expect(rep.headers.queuePad).toEqual(rep.headers.browsePad);
     }
 
-    // Behavior: scroll both to the bottom; both headers stay pinned at the
-    // top of their pane and the tails render.
+
+
     await queue.locator(".queue-scroll").evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
@@ -338,15 +338,15 @@ for (const w of [280, 360, 480]) {
       };
     });
     console.log(`QUEUE-BROWSE-STUCK@${w}: ` + JSON.stringify(stuck));
-    // Both headers fully inside their pane box near the top after scrolling.
+
     expect(stuck.qHeadTop).toBeGreaterThanOrEqual(0);
     expect(stuck.qHeadTop + stuck.qHeadH).toBeLessThanOrEqual(stuck.qpH);
     expect(stuck.bTabsTop).toBeGreaterThanOrEqual(0);
 
-    // No horizontal overflow anywhere in the queue chain.
+
     expect(rep.queue.scrollW).toBeLessThanOrEqual(rep.queue.clientW + 1);
     expect(rep.browse.scrollW).toBeLessThanOrEqual(rep.browse.clientW + 1);
-    // Nothing paints outside the queue pane box.
+
     expect(await paintedSpill(page)).toEqual([]);
 
     const box: any = await queue.evaluate((el) => {

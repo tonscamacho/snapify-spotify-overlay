@@ -1,9 +1,9 @@
-// uiScale strand repro: a 420-wide PROFILE at x=1440 is legal at k=1
-// (right 1860 <= 1920) but the 1.25 zoom wrapper paints x=1800 w=525
-// (right 2325, 405px clipped) with no resize to trigger the resize clamp.
-// The uiScale effect re-clamps into the shrunken effective stage, so every
-// arm asserts the shared positioning invariants from ./geometry: pane
-// inside the viewport, top chrome centered, regions tight to paint.
+
+
+
+
+
+
 import { test, expect, type Page } from "@playwright/test";
 import { stubTauri, seedStorage } from "./tauri-mock";
 import {
@@ -37,7 +37,7 @@ async function dismissCoach(page: Page) {
   await page.getByRole("button", { name: "Dismiss shortcut hint" }).click();
 }
 
-/** notchHover:true parks the dock behind the pill; hover reveals it. */
+
 async function openSettings(page: Page) {
   const notch = page.locator(".notch");
   await expect(notch).toBeVisible();
@@ -68,7 +68,7 @@ test("boot at persisted 125% clamps the strand layout inside the stage", async (
   await page.goto("/");
   await dismissCoach(page);
 
-  // Logical x=1116 (1536 - 420) paints x=1395 w=525, right exactly 1920.
+
   const box = await assertPaneWithinStage(page, "profile");
   expect(box).toMatchObject({ x: 1395, w: 525 });
   await assertNotchCentered(page);
@@ -82,7 +82,7 @@ test("raising UI scale to 125% re-clamps panes inside the stage", async ({
   await page.goto("/");
   await dismissCoach(page);
 
-  // Control: legal at k=1, painted 1:1.
+
   expect(await paneBox(page, "profile")).toMatchObject({ x: 1440, w: 420 });
 
   const dialog = await openSettings(page);
@@ -93,7 +93,7 @@ test("raising UI scale to 125% re-clamps panes inside the stage", async ({
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 
-  // Back to the collapsed pill, then wait out the 250 ms clamp settle.
+
   await page.mouse.move(960, 600);
   await expect(page.locator(".notch")).toBeVisible();
   await expect

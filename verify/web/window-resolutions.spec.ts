@@ -1,22 +1,22 @@
-// Resolution matrix for the window placement fix (2.10.0 follow-up):
-// the maximized lock must sit well on other resolutions too, not just
-// 1080p. Each arm reuses ./geometry helpers: the window itself fills the
-// viewport (stage covers exactly, no body scroll), top chrome stays
-// centered, the far-corner pane stays within the stage with tight regions,
-// the uiScale clamp holds (no east overflow), and the dock stays single-row
-// (or graceful wrap) with no pane/dock overlap.
-//
-// Seeds:
-// - CORNER (1500,800 w340 h236): legal at 1920, off-stage at 1366/portrait
-//   so the boot clamp must rescue it (the restored-rect half of the fix).
-// - DOCK_PROBE (600,24 + 1500,24): the 1500,24 lyrics sits just right of the
-//   1920 dock (legal) but under the live dock on wider/narrower stages, so
-//   only a live-width dock clearance keeps no-overlap green.
-// - STRAND (1440,24 w420 h560 profile): legal at k=1, strands east at
-//   k=1.25 without the uiScale clamp.
-//
-// Screenshots: capped at 4 PNGs total in docs/bug-reports/2.10.0 (2 already
-// there), so only 1366 laptop + 3440 ultrawide take new shots here.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { test, expect, type Page } from "@playwright/test";
 import { stubTauri, seedStorage } from "./tauri-mock";
 import {
@@ -48,10 +48,10 @@ const CORNER_LAYOUT = {
   ],
 };
 
-// Dock stress: stale center (healed via the 1920 ref) plus a probe just
-// right of the 1920 dock column (460..1460). On 1920 both clear; on any
-// other width the probe lands under the live centered dock unless the boot
-// path clears with the live width.
+
+
+
+
 const DOCK_MATRIX_LAYOUT = {
   version: 3,
   preset: "custom",
@@ -114,7 +114,7 @@ async function dismissCoach(page: Page) {
   await page.getByRole("button", { name: "Dismiss shortcut hint" }).click();
 }
 
-/** Dock: single-row centered, or graceful wrap contained with no overlap. */
+
 async function expectDockPlaced(page: Page, stageW: number): Promise<StageBox> {
   const dock = page.locator(".dock");
   await expect(dock).toBeVisible();
@@ -131,7 +131,7 @@ async function expectDockPlaced(page: Page, stageW: number): Promise<StageBox> {
       `dock center ${center.toFixed(1)} vs stage center ${(stageW / 2).toFixed(1)}`,
     ).toBeLessThanOrEqual(8);
   } else {
-    // Graceful wrap (sub-desktop widths): contained, never overflowing.
+
     expect(box.x, "wrapped dock left within stage").toBeGreaterThanOrEqual(-1.5);
     expect(box.x + box.w, "wrapped dock right within stage").toBeLessThanOrEqual(
       stageW + 1.5,
@@ -196,8 +196,8 @@ for (const arm of ARMS) {
       if (arm.dpr) {
         expect(Math.abs(win.dpr - arm.dpr)).toBeLessThanOrEqual(0.01);
       }
-      // Far-corner survives boot: clamped inside on small stages, untouched
-      // on large ones, always with tight regions.
+
+
       const box = await assertPaneWithinStage(page, "player");
       await assertNotchCentered(page);
       await assertRegionTight(page, box, { tolerance: 2 });
@@ -236,15 +236,15 @@ for (const arm of ARMS) {
 
       await assertWindowFillsViewport(page, arm.vw, arm.vh);
       const box = await assertPaneWithinStage(page, "profile");
-      // No east overflow in painted pixels: logical right * k <= viewport.
+
       const paintedRight = await page
         .locator('section[data-pane="profile"]')
         .evaluate((el) => {
           const r = el.getBoundingClientRect();
           return Math.round(r.right);
         });
-      // Painted (zoomed) pixels must stay inside the viewport: the uiScale
-      // clamp keeps logical right <= vw/k so painted right <= vw.
+
+
       expect(paintedRight, "painted profile right within viewport").toBeLessThanOrEqual(
         arm.vw + 1.5,
       );

@@ -165,7 +165,7 @@ describe("media keybinds", () => {
   });
 
   it("matches a synthetic key event against the mute default", () => {
-    // No DOM in this suite: mainKeyName only reads key/code/modifiers.
+
     const e = {
       key: "m",
       code: "KeyM",

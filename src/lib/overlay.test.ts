@@ -88,13 +88,13 @@ describe("overlay mode+regions sequencing (window-controls spill fix)", () => {
     await reportOverlayMode(true);
 
     expect(currentOverlayEpoch()).toBeGreaterThan(before);
-    // Root fix: no interim set_overlay_mode with stale regions. One invoke
-    // carries both so Rust stores+applies under one lock.
+
+
     expect(invokeMock).toHaveBeenCalledTimes(1);
     expect(invokeMock.mock.calls[0][0]).toBe("set_overlay_mode_with_regions");
     expect(invokeMock.mock.calls[0][1]).toMatchObject({ interactive: true });
     expect(regionsOf(0)).toEqual([{ x: 10, y: 10, w: 200, h: 100, radius: 0 }]);
-    // DPR + origin ride the atomic payload for the Rust signature.
+
     expect(invokeMock.mock.calls[0][1]).toMatchObject({
       devicePixelRatio: 1,
       monitorOrigin: { x: 0, y: 0 },
@@ -111,7 +111,7 @@ describe("overlay mode+regions sequencing (window-controls spill fix)", () => {
     expect(invokeMock).toHaveBeenCalledTimes(1);
     expect(invokeMock.mock.calls[0][0]).toBe("set_overlay_mode_with_regions");
     expect(invokeMock.mock.calls[0][1]).toMatchObject({ interactive: false });
-    // Tight pane rect, not the fullscreen drag-cover payload.
+
     expect(regionsOf(0)).toEqual([{ x: 10, y: 10, w: 200, h: 100, radius: 0 }]);
   });
 
@@ -119,7 +119,7 @@ describe("overlay mode+regions sequencing (window-controls spill fix)", () => {
     await reportOverlayMode(true);
     expect(invokeMock).toHaveBeenCalledTimes(1);
     invokeMock.mockClear();
-    // Same rects right after the atomic flush diff-skips: no second OS apply.
+
     await reportOverlayRegions();
     expect(invokeMock).not.toHaveBeenCalled();
   });
@@ -146,7 +146,7 @@ describe("overlay mode+regions sequencing (window-controls spill fix)", () => {
 
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.some((s) => s.includes("notch-strip"))).toBe(false);
-    // Interactive affordances that must stay clickable keep reporting.
+
     const joined = seen.join(" ");
     for (const keep of ["section.pane", ".caption-shield", ".dock", ".modal", ".toast", ".hint-chip"]) {
       expect(joined).toContain(keep);
@@ -169,9 +169,8 @@ describe("caption shield region", () => {
 
 describe("tall pane single rect (profile contract)", () => {
   it("reports one region for a tall profile-height pane, not a split", async () => {
-    // The profile pane runs tall (header + tiles + genres + grids + clocks +
-    // recents in one scrollport). The reporter must emit exactly one rect so
-    // the OS shape matches the painted box with no seams.
+
+
     installDom({ paneRect: { left: 24, top: 24, width: 420, height: 900 } });
     resetOverlayRegionDiff();
     invokeMock.mockClear();
@@ -188,7 +187,7 @@ describe("tall pane single rect (profile contract)", () => {
     invokeMock.mockClear();
     await reportOverlayRegions();
     expect(invokeMock).toHaveBeenCalledTimes(1);
-    // Unchanged rects diff-skip: no second OS apply.
+
     await reportOverlayRegions();
     expect(invokeMock).toHaveBeenCalledTimes(1);
   });

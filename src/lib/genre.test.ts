@@ -71,9 +71,8 @@ describe("genre ingest passthrough", () => {
   });
 
   it("every accepted key spelling reaches the row and the store", () => {
-    // `genres`/`genre`/`Genre` is the key set both TS parsers take; Rust
-    // `classify_row`/`validate_play` accept the same three, so an enriched
-    // row keeps its tags whichever side reads it.
+
+
     for (const key of ["genres", "genre", "Genre"]) {
       const { plays } = parseExtendedHistory([endsong({ [key]: ["rock"] })], NOW);
       expect(plays[0].genres, `import dropped ${key}`).toEqual(["rock"]);
@@ -126,7 +125,7 @@ describe("genresFromRanks", () => {
       play("t2", T1 + 1, { artists: "Heavy Rotation, Guest Band" }),
       play("t3", T1 + 2, { artists: "heavy rotation" }),
     ];
-    // t1 and t3 credit rock+indie, the joint row credits rock twice.
+
     expect(genresFromRanks(rankArtistsByStreams(plays), artists, plays)).toEqual([
       { genre: "rock", count: 4 },
       { genre: "indie", count: 3 },
@@ -134,12 +133,8 @@ describe("genresFromRanks", () => {
   });
 
   it("keeps a joint row at rock 19 / pop 10 on both branches", () => {
-    // 1 solo A play + 9 `A, B` joint plays, A carrying rock+pop and B
-    // carrying rock. One rule — a counted stream credits every genre of
-    // every artist on its row — gives rock 10 (A) + 9 (B) = 19 and pop 10
-    // (A only). The weaker rule (credit the row's genre union once per
-    // genre) gives rock 10 / pop 10, and the alphabetical tie-break then
-    // ranks pop first, flipping Top genre.
+
+
     const artists = [
       artist("a1", "Artist A", ["rock", "pop"]),
       artist("b1", "Artist B", ["rock"]),
@@ -154,9 +149,9 @@ describe("genresFromRanks", () => {
       { genre: "rock", count: 19 },
       { genre: "pop", count: 10 },
     ];
-    // Slice branch: ranks derived from the rows.
+
     expect(genresFromRanks(rankArtistsByStreams(plays), artists, plays)).toEqual(expected);
-    // Large-store branch: Rust's top-50 ranks for the same slice.
+
     expect(
       genresFromRanks(
         [
@@ -176,8 +171,8 @@ describe("genresFromRanks", () => {
     const plays = leaders.map((a, i) => play(`t${i}`, T1 + i, { artists: a.name }));
     const allRanks = rankArtistsByStreams(plays, leaders.length);
     expect(allRanks).toHaveLength(51);
-    // Rust hands the pane its top 50; the slice branch must read the same
-    // window, so the 51st artist's jazz cannot leak into the strip.
+
+
     const large = genresFromRanks(allRanks.slice(0, STREAM_GENRE_TOP_ARTISTS), leaders);
     const small = genresFromRanks(allRanks, leaders);
     expect(small).toEqual(large);
@@ -189,8 +184,8 @@ describe("genresFromRanks", () => {
       play("t1", T1, { artists: "Unknown Band", genres: ["Jazz"] }),
       play("t2", T1 + 1, { artists: "Other Band", genres: ["indie"] }),
     ];
-    // Both branches pass their rows (the slice, or the large store's
-    // page); with no fetched genres the row tags are the only source.
+
+
     expect(genresFromRanks(rankArtistsByStreams(plays), [], plays)).toEqual([
       { genre: "indie", count: 1 },
       { genre: "jazz", count: 1 },
@@ -210,8 +205,8 @@ describe("genresFromRanks", () => {
   });
 
   it("prefers fetched artist genres over the row's own tags", () => {
-    // The fetch is current and per-artist; the stored tags are only the
-    // fallback for artists the window never carried.
+
+
     const fetched = [artist("a1", "Heavy Rotation", ["rock"])];
     const plays = [play("t1", T1, { genres: ["jazz"] })];
     expect(genresFromRanks(rankArtistsByStreams(plays), fetched, plays)).toEqual([

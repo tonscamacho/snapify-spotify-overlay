@@ -8,21 +8,13 @@ use rand::RngCore;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-// Public client ID. This identifier is not a secret and ships with the app.
-// The Client Secret must never ship here. Auth uses PKCE so no secret is needed.
 pub const CLIENT_ID: &str = "38bf5383c2a84de1a829a91ebd140421";
-// Must match the redirect URI allowlisted in the Spotify dashboard exactly.
 pub const REDIRECT_URI: &str = "http://127.0.0.1:3000";
 const SCOPES: &str =
     "user-read-playback-state user-read-currently-playing user-modify-playback-state playlist-read-private playlist-read-collaborative user-library-read user-top-read user-read-recently-played user-read-private user-read-email user-follow-read user-library-modify user-follow-modify playlist-modify-private playlist-modify-public streaming";
 const KEYRING_SERVICE: &str = "spotify-overlay";
 const KEYRING_USER: &str = "refresh-token";
 
-/// PKCE verifier survives a restart inside its 120 s window so a mid-login
-/// reboot resumes instead of dying with "Login session expired".
-/// Stored as a temp-file JSON `{ verifier, created_unix }`, NOT in the OS
-/// keychain: the keychain helper in this file is for the long-lived refresh
-/// token, and a short-lived verifier must never linger there past its TTL.
 const VERIFIER_TTL_SECS: i64 = 120;
 
 fn verifier_path() -> std::path::PathBuf {
@@ -33,9 +25,6 @@ fn verifier_is_fresh(created_unix: i64) -> bool {
     now_unix() - created_unix < VERIFIER_TTL_SECS
 }
 
-/// Path-parameterized cores so tests can use a scratch file instead of the
-/// shared temp-dir slot. The thin `*_verifier_disk` wrappers below are the
-/// only production entry points.
 fn save_verifier_at(path: &std::path::Path, verifier: &str) {
     let body = serde_json::json!({ "verifier": verifier, "created_unix": now_unix() });
     let _ = std::fs::write(path, body.to_string());
@@ -172,15 +161,6 @@ fn persist_failure_message(message: &str) -> String {
     format!("{message} — this login will not survive a restart.")
 }
 
-/// Testable persistence core: `set_keyring_verified` mirrors
-/// `Entry::set_password` plus the read-back check (true only on a verified
-/// hit); `save_fallback_verified` mirrors `save_fallback` (read-back
-/// verified). The refresh token is ALWAYS mirrored to the fallback file,
-/// even on a keyring hit: a later locked Credential Manager (autostart,
-/// slow keyring) must still find the credential on disk, so a keyring
-/// success never deletes the fallback. Overall success needs at least one
-/// verified store; both failing returns an error so a restart-loss is
-/// visible immediately instead of only after reboot.
 fn save_refresh_token_with(
     refresh: &str,
     set_keyring_verified: impl FnOnce(&str) -> bool,
@@ -292,10 +272,6 @@ pub async fn start_login(
     {
         let awaiting = state.awaiting.lock().map_err(|e| e.to_string())?.clone();
         if awaiting {
-            // A restart orphans the listener thread while the gate stays shut.
-            // A fresh verifier means the 120 s window is still live, so keep
-            // the gate; a stale one means the window is gone, so release it
-            // instead of wedging login forever.
             let live = state
                 .verifier
                 .lock()
@@ -359,10 +335,6 @@ fn wait_for_callback(app: AppHandle) {
     let listener = match TcpListener::bind("127.0.0.1:3000") {
         Ok(l) => l,
         Err(e) => {
-            // Name the holder and the fix: the usual squatter is another
-            // Snapify Overlay window or `npm run dev`, both of which bind
-            // 127.0.0.1:3000 for the same callback. SO_REUSE would only hide
-            // the conflict, so report it instead.
             let msg = bind_error_message(&e);
             let _ = app.emit("auth-error", msg);
             finish(false);
@@ -396,7 +368,6 @@ fn wait_for_callback(app: AppHandle) {
         finish(false);
         return;
     }
-    // Drain headers so the browser does not hang.
     loop {
         let mut line = String::new();
         match reader.read_line(&mut line) {
@@ -456,8 +427,6 @@ fn wait_for_callback(app: AppHandle) {
         None => None,
     }
     .or_else(|| {
-        // Restart inside the 120 s window: in-memory state is gone but the
-        // disk copy is still fresh. Repopulate memory so a retry works.
         let v = load_verifier_disk()?;
         if let Some(s) = app.try_state::<AuthState>() {
             if let Ok(mut g) = s.verifier.lock() {
@@ -490,9 +459,6 @@ fn wait_for_callback(app: AppHandle) {
             }
             if let Some(refresh) = t.refresh_token.clone() {
                 if let Err(message) = save_refresh_token(&app, &refresh) {
-                    // The login itself succeeded (tokens are live in memory),
-                    // so still finish logged-in — but the restart-loss must
-                    // be visible now, not only after the next reboot.
                     let _ = app.emit("auth-error", persist_failure_message(&message));
                 }
             }
@@ -620,9 +586,6 @@ fn cached_token_if_fresh(state: &State<AuthState>) -> Option<String> {
     }
 }
 
-/// Force a refresh with the stored credential (used at boot and on 401).
-/// Self-heals a revoked or rotated refresh token by clearing the dead
-/// session so the login gate reopens instead of retrying forever.
 pub async fn refresh_now(app: &AppHandle) -> Result<String, String> {
     if refresh_cooling_down() {
         return Err("refresh cooling down after recent failure".into());
@@ -713,11 +676,6 @@ pub fn restore_session(app: &AppHandle) {
     }
 }
 
-/// Fresh OAuth token for the Web Playback SDK. Reuses `access_token`
-/// refresh logic (refresh if `expires_at-60 <= now`), max 60 min lifetime.
-/// Union scopes mean one login grants everything, but refresh never widens
-/// granted scopes: installs predating a scope addition re-login once via
-/// the Reconnect prompt (see the sdk-error listener in App.tsx).
 #[tauri::command]
 pub async fn get_fresh_token(app: AppHandle) -> Result<String, String> {
     access_token(&app).await
@@ -731,9 +689,6 @@ pub struct CredentialStatus {
     pub keyring_ok: bool,
 }
 
-/// Honest credential location: the refresh token is always mirrored, so a
-/// keyring hit must not mask a fallback copy on disk. `stored` stays
-/// `keyring_ok || fallback_ok`; only the label gains the combined case.
 fn credential_location(keyring_ok: bool, fallback_ok: bool) -> (bool, String) {
     if keyring_ok && fallback_ok {
         (true, "keyring+fallback".to_string())
@@ -776,9 +731,6 @@ pub async fn logout(app: AppHandle, state: State<'_, AuthState>) -> Result<(), S
     *state.verifier.lock().map_err(|e| e.to_string())? = None;
     *state.awaiting.lock().map_err(|e| e.to_string())? = false;
     clear_refresh_token(&app);
-    // A logout must also drop a pending PKCE verifier: it is single-use and
-    // bound to the abandoned login, so leaving it on disk would let the next
-    // callback attempt a stale exchange instead of failing clean.
     clear_verifier_disk();
     let _ = app.emit("auth-changed", false);
     Ok(())
@@ -813,10 +765,6 @@ mod tests {
 
     #[test]
     fn scopes_cover_sdk_playback() {
-        // The Web Playback SDK rejects tokens without `streaming`
-        // (authentication_error "Invalid token scopes"). A missing scope
-        // here toasts on every built-in playback attempt with recovery
-        // only via re-login, so pin it.
         let scopes: Vec<&str> = SCOPES.split_whitespace().collect();
         assert!(
             scopes.contains(&"streaming"),
@@ -830,10 +778,8 @@ mod tests {
         assert!(verifier_is_fresh(now));
         assert!(verifier_is_fresh(now - 10));
         assert!(verifier_is_fresh(now - (VERIFIER_TTL_SECS - 1)));
-        // Boundary is exclusive: exactly TTL old is already stale.
         assert!(!verifier_is_fresh(now - VERIFIER_TTL_SECS));
         assert!(!verifier_is_fresh(now - (VERIFIER_TTL_SECS + 60)));
-        // Future timestamps (clock skew) count as fresh, never stale-panic.
         assert!(verifier_is_fresh(now + 30));
     }
 
@@ -842,13 +788,10 @@ mod tests {
         let path = scratch_path();
         let _ = std::fs::remove_file(&path);
 
-        // Fresh save round-trips.
         save_verifier_at(&path, "verifier-abc");
         assert_eq!(load_verifier_at(&path), Some("verifier-abc".to_string()));
         assert!(path.exists());
 
-        // Stale file rejects AND deletes itself so the next callback fails
-        // clean with "Login session expired" instead of retrying a dead code.
         let stale_body = serde_json::json!({
             "verifier": "verifier-old",
             "created_unix": super::now_unix() - (VERIFIER_TTL_SECS + 30),
@@ -857,7 +800,6 @@ mod tests {
         assert_eq!(load_verifier_at(&path), None);
         assert!(!path.exists(), "stale verifier file must be removed on load");
 
-        // Corrupt JSON rejects without panicking.
         std::fs::write(&path, "{not json").expect("write corrupt fixture");
         assert_eq!(load_verifier_at(&path), None);
         let _ = std::fs::remove_file(&path);
@@ -946,8 +888,6 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(crate::overlay::backup_path_for(&path));
         save_fallback_at(&path, "refresh-abc").expect("save fallback");
-        // The second write rotates the first payload into the `.bak` copy,
-        // so a later torn primary still has a rescue copy.
         save_fallback_at(&path, "refresh-abc").expect("save fallback again");
         std::fs::write(&path, "{not json").expect("corrupt primary");
         assert_eq!(
@@ -1008,9 +948,6 @@ mod tests {
 
     #[test]
     fn credential_location_names_combined_mirror() {
-        // The refresh token is always mirrored, so a keyring hit must not
-        // mask the fallback copy: both present reports the combined label
-        // while `stored` keeps its OR semantics.
         assert_eq!(
             credential_location(true, true),
             (true, "keyring+fallback".to_string())

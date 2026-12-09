@@ -35,14 +35,9 @@ import ProfileRangeMenu from "./ProfileRangeMenu";
 
 interface Props {
   range: ProfileRange;
-  /** Primary range setter (the shell persists + stores). */
   onRange: (r: ProfileRange) => void;
-  /** Alias for the Batch 2b shell, which passes only range+onRangeChange. */
   onRangeChange?: (r: ProfileRange) => void;
   queuedCount?: number;
-  /** True while the app is in a throttled episode. Rendered as a plain
-   *  note (never `throttled-note`) so per-section Retry banners stay the
-   *  only `throttled-note` nodes in the pane. */
   degraded?: boolean;
   onPlayContext: (uri: string) => void;
   onPlayUris: (uris: string[]) => void;
@@ -51,46 +46,22 @@ interface Props {
   onRetryPlayer: () => void;
 }
 
-/** Commit delay for range switches. Rapid picks settle on the last one:
- *  only the latest generation fires, so a burst costs one tops fetch. */
 const RANGE_COMMIT_MS = 200;
 
-/** One derived album row. Spotify has no top-albums endpoint, so albums
- *  come from a deeper top-tracks window (see ALBUM_WINDOW). */
 interface AlbumEntry {
   name: string;
   image: string | null;
   uri: string;
 }
 
-/** Depth of the tracks window the album strip derives from. Top songs
- *  shows the top 10; albums mine the top 50 so the strip is not a copy
- *  of the songs list. */
 const ALBUM_WINDOW = 50;
 
-/** Top-artists fetch depth. Every genre path (stored tags, stream
- *  weights, and the API-only fallback) joins history against these
- *  carriers, so the window matches STREAM_GENRE_TOP_ARTISTS: fetching
- *  only the displayed 10 starves the join whenever the heard artists
- *  fall outside it, and the strip collapses to "No genres yet."
- *  despite listening history. The grid still shows TOP_ARTISTS_SHOWN. */
 const TOP_ARTISTS_WINDOW = STREAM_GENRE_TOP_ARTISTS;
 
-/** Top-artists grid rows. The pane fetches TOP_ARTISTS_WINDOW carriers
- *  for genres but renders the top 10, matching the Top songs list. */
 const TOP_ARTISTS_SHOWN = 10;
 
-/** Lifetime threshold where the pane switches from the exact local
- *  slice (full store + recents in memory, precise for tests/small
- *  libraries) to Rust per-range aggregates + 100-row cursor pages.
- *  Small stores stay on the legacy path so existing specs keep their
- *  exact numbers; 191k/350k lifetimes ride aggregates and never hold
- *  the full array (heap bounded, render ≤~1k nodes). */
 const AGGREGATE_THRESHOLD = 1000;
 
-/** Per-range aggregates from Rust (`get_history_stats` extended):
- *  counts/minutes/hours/tracks/artists/albums + 24 clocks + peak +
- *  top-50 stream-weighted artist ranks. Single Rust derivation site. */
 interface HistoryAggregates {
   total: number;
   totalMs: number;
@@ -145,15 +116,6 @@ function coerceAggregates(raw: unknown): HistoryAggregates | null {
   };
 }
 
-/** Recent-streams render page. The store holds lifetime truth uncapped
- *  (normalized Rust tracks + compact plays; 350k rows stay bounded),
- *  but every rendered row costs ~6 DOM nodes plus two listeners;
- *  rendering the whole slice at 50k rows measured +116MB and ~250k
- *  nodes. Stats/clocks/genres derive from Rust per-range aggregates
- *  over the full store (fallback: local `deriveStats` over the slice);
- *  the list holds only the current 100-row page (`pageHistoryPlays` /
- *  `get_history_page`), with an honest Showing-count note. Render nodes
- *  stay ≤~1k. Mirrors `HISTORY_PAGE_SIZE` in lib/history. */
 export const RECENT_PAGE_SIZE = 100;
 
 function messageOf(e: unknown): string {
@@ -164,8 +126,6 @@ function isQuotaMessage(m: string): boolean {
   return /quota-exceeded/i.test(m);
 }
 
-/** Unique albums from a top-tracks page, in first-seen order. Entries
- *  without an album name are dropped; image keeps the first usable url. */
 function parseTopAlbums(raw: unknown): AlbumEntry[] {
   if (!raw || typeof raw !== "object") return [];
   const items = (raw as Record<string, unknown>)["items"];
@@ -229,13 +189,6 @@ function idleSection<T>(items: T): SectionState<T> {
   return { items, error: null, loading: true };
 }
 
-/**
- * Signed-in profile stats. Presentational apart from fetching: the range
- * lives in the shell (persisted beside the other display prefs) and all
- * derivations run through lib/profile, so every number on screen traces
- * to a pure helper. Client-sliced ranges (today/week/2026) carry the
- * verbatim honesty note; direct ranges owe no disclaimer.
- */
 export default function ProfilePane(p: Props) {
   const {
     range,
@@ -256,15 +209,7 @@ export default function ProfilePane(p: Props) {
   const [artists, setArtists] = useState<SectionState<ProfileArtist[]>>(() => idleSection([]));
   const [albums, setAlbums] = useState<SectionState<AlbumEntry[]>>(() => idleSection([]));
   const [recents, setRecents] = useState<SectionState<RecentPlay[]>>(() => idleSection([]));
-  // Local history store: imported Extended-history rows plus the live
-  // recents merge below. Seeded empty; get_history_stats flips hasImported
-  // once on mount, imports merge via mergeHistory. Small libraries stay
-  // on this exact path; lifetimes over AGGREGATE_THRESHOLD switch to
-  // Rust aggregates + cursor pages (never the full array). Never throws.
   const [store, setStore] = useState<HistoryStore>(() => emptyStore());
-  // Aggregates are keyed by the range they describe: a result from a
-  // previous chip must never paint under the new one. `data` is null while
-  // a refetch is in flight and `error` names a failed refetch.
   const [rangeAggregates, setRangeAggregates] = useState<{
     range: ProfileRange;
     data: HistoryAggregates | null;
@@ -279,27 +224,16 @@ export default function ProfilePane(p: Props) {
   const [importCounts, setImportCounts] = useState<ImportCounts | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
-  // Multi-file import notes: per-file read/parse/skip failures plus the
-  // file count. Rendered in the existing import slot beside the tally,
-  // so no new banner class enters the pane.
   const [importNotes, setImportNotes] = useState<string[]>([]);
   const [importFiles, setImportFiles] = useState<number | null>(null);
-  // Visible Recent-streams rows. Resets on range/store changes below so a
-  // narrower slice or a fresh import never strands a stale deep page.
   const [recentLimit, setRecentLimit] = useState(RECENT_PAGE_SIZE);
 
-  // Generation guard: every tops round takes a number; only the latest
-  // commits, so StrictMode remounts and rapid range bursts never paint
-  // stale windows. Retry clicks take a fresh number for the same reason.
   const genRef = useRef(0);
   const rangeRef = useRef<ProfileRange>(range);
   rangeRef.current = range;
 
   const reportSectionError = useCallback(
     (m: string) => {
-      // Throttles surface as per-section banners with Retry; the shell
-      // latch (degraded + toast) is only for non-throttle failures so a
-      // 429 never parks the whole app in a degraded episode.
       if (toThrottleError(m) === null) onError(m);
     },
     [onError],
@@ -388,10 +322,6 @@ export default function ProfilePane(p: Props) {
     [reportSectionError],
   );
 
-  // Mount: identity + streams + history flag once. Tops ride the range
-  // effect below so the first paint and every switch share one debounced
-  // path. The live flag drops the StrictMode remount's first round;
-  // invokes already sent are idempotent reads.
   useEffect(() => {
     let live = true;
     void (async () => {
@@ -423,11 +353,6 @@ export default function ProfilePane(p: Props) {
         if (toThrottleError(m) === null) onError(m);
       }
     })();
-    // History once: aggregates name imports and decide the data path.
-    // Small libraries load the full play list and derive exactly (legacy
-    // path, keeps specs exact); lifetimes over the threshold hold only
-    // aggregates + the first 100-row page (heap bounded, render ≤~1k).
-    // Best-effort; a missing Rust side keeps hasImported false.
     void (async () => {
       let agg: HistoryAggregates | null = null;
       try {
@@ -438,8 +363,6 @@ export default function ProfilePane(p: Props) {
         if (!live) return;
         agg = coerceAggregates(raw);
         if (agg) {
-          // Mount asks for the lifetime window (start: null), so the result
-          // is only valid while "lifetime" is the selected chip.
           setRangeAggregates({ range: "lifetime", data: agg, error: null });
           if (agg.hasImported) setHasImported(true);
           if (raw && typeof raw === "object") {
@@ -453,11 +376,9 @@ export default function ProfilePane(p: Props) {
           if (Array.isArray(imported) && imported.length > 0) setHasImported(true);
         }
       } catch {
-        // History never breaks the pane.
       }
       const lifetimeTotal = agg?.total ?? 0;
       if (lifetimeTotal > AGGREGATE_THRESHOLD) {
-        // Large lifetime: aggregates + first page only, never the full array.
         if (!live) return;
         setUseAggregates(true);
         try {
@@ -476,7 +397,6 @@ export default function ProfilePane(p: Props) {
             setPageTotal(typeof rec["total"] === "number" ? (rec["total"] as number) : items.length);
           }
         } catch {
-          // Paging never breaks the pane.
         }
         return;
       }
@@ -491,7 +411,6 @@ export default function ProfilePane(p: Props) {
           if (next.importedRanges.length > 0) setHasImported(true);
         }
       } catch {
-        // History never breaks the pane.
       }
     })();
     return () => {
@@ -499,14 +418,9 @@ export default function ProfilePane(p: Props) {
     };
   }, []);
 
-  // Large-lifetime range effect: refetch per-range aggregates + first
-  // page on every range switch (debounced with the tops fetch below).
-  // Small libraries stay on the exact local slice and skip these calls.
   useEffect(() => {
     if (!useAggregates) return;
     let live = true;
-    // Mark the selected range as loading immediately so the first render
-    // after a chip switch cannot show the previous range's aggregate.
     setRangeAggregates({ range, data: null, error: null });
     const t = window.setTimeout(() => {
       void (async () => {
@@ -542,7 +456,6 @@ export default function ProfilePane(p: Props) {
             setPageTotal(typeof rec["total"] === "number" ? (rec["total"] as number) : items.length);
           }
         } catch {
-          // Paging never breaks the pane.
         }
       })();
     }, RANGE_COMMIT_MS);
@@ -552,11 +465,6 @@ export default function ProfilePane(p: Props) {
     };
   }, [range, useAggregates, aggregatesNonce]);
 
-  // Range effect: debounce the commit, then refetch the three tops
-  // windows concurrently. Each window keeps its own error state so one
-  // 429 degrades only its section; stale lists stay until replaced.
-  // Deps are the range plus the (shell-stable) fetchers, so App polls
-  // and toasts never reset the guard timer.
   useEffect(() => {
     const gen = ++genRef.current;
     const r = range;
@@ -568,8 +476,6 @@ export default function ProfilePane(p: Props) {
     return () => window.clearTimeout(t);
   }, [range, fetchSongs, fetchArtists, fetchAlbums]);
 
-  // Per-section retries refetch only their window (fresh generation so a
-  // late range round cannot overwrite the recovery).
   const retrySongs = useCallback(
     () => void fetchSongs(rangeRef.current, ++genRef.current),
     [fetchSongs],
@@ -593,14 +499,6 @@ export default function ProfilePane(p: Props) {
     [onRange, onRangeChange],
   );
 
-  // Import Extended history: dialog multi-pick -> one Rust-side read
-  // per path -> a single import_history with the combined rows, so
-  // cross-file dedupe/tally is one transaction. The bytes never cross
-  // a frontend fs read, so the frontend fs scope stays tight at
-  // $APPLOCALDATA. Merges parsed plays locally for instant stats;
-  // counts + per-file notes render in the throttle slot so no new
-  // banner class enters the pane. Files over 25MB are skipped with a
-  // note; a bad file never aborts the rest.
   const handleImport = useCallback(async () => {
     setImporting(true);
     setImportError(null);
@@ -666,8 +564,6 @@ export default function ProfilePane(p: Props) {
       if (parsed.plays.length > 0) {
         setStore((prev) => mergeHistory(prev, parsed.plays));
       }
-      // A non-empty import always names itself in the honesty note, even
-      // when the Rust stats round-trip is mocked to null in web tests.
       if (parsed.plays.length > 0 || parsed.counts.kept > 0) setHasImported(true);
       try {
         const raw = await invoke<unknown>("get_history_stats", { start: null, now: Date.now() });
@@ -676,12 +572,8 @@ export default function ProfilePane(p: Props) {
           if (agg) {
             setRangeAggregates({ range: "lifetime", data: agg, error: null });
             if (agg.hasImported) setHasImported(true);
-            // Cross the threshold mid-session (e.g. the 191k import):
-            // switch to aggregates + first page and stop holding the array.
             if (agg.total > AGGREGATE_THRESHOLD) {
               setUseAggregates(true);
-              // The lifetime result above only covers the lifetime chip.
-              // Any other selected range needs its own aggregate round.
               if (rangeRef.current !== "lifetime") setAggregatesNonce((n) => n + 1);
               const now = Date.now();
               const start = rangeStartForRange(rangeRef.current, now);
@@ -700,7 +592,6 @@ export default function ProfilePane(p: Props) {
                   setPageTotal(typeof rec["total"] === "number" ? (rec["total"] as number) : items.length);
                 }
               } catch {
-                // Paging never breaks the import.
               }
             }
           } else if ((raw as Record<string, unknown>)["hasImported"] === true) {
@@ -708,10 +599,7 @@ export default function ProfilePane(p: Props) {
           }
         }
       } catch {
-        // Flag already set from the local parse.
       }
-      // When the file held no countable rows, still surface the tally so
-      // an empty import never looks like a silent no-op.
       if (parsed.plays.length === 0) {
         setImportCounts(parsed.counts);
       }
@@ -722,9 +610,6 @@ export default function ProfilePane(p: Props) {
     }
   }, []);
 
-  // Store slice for stats/clocks: Rust imports first, live recents merged
-  // in with uri@playedAt dedupe. Empty store keeps the exact recents-only
-  // numbers the pane shipped with.
   const combinedPlays = useMemo<HistoryPlay[]>(() => {
     const recentsHist: HistoryPlay[] = recents.items.map((r) => ({
       trackId: r.trackId,
@@ -754,25 +639,15 @@ export default function ProfilePane(p: Props) {
   const sliced = useMemo(() => {
     const now = Date.now();
     const start = rangeStartForRange(range, now);
-    // Filter the already-coerced combined list directly: routing through
-    // sliceStoreRange would re-coerce every row into fresh objects (one
-    // more full-size copy per derivation). Same window semantics —
-    // inclusive [start, now], future stamps dropped as clock skew.
     return combinedPlays.filter(
       (pl) => (start === null || pl.playedAt >= start) && pl.playedAt <= now,
     );
   }, [combinedPlays, range]);
-  // A new window or a changed store resets the list pager; the effect
-  // keys on the slice length (not the array identity) so repolls that
-  // rebuild the array without adding rows keep the user's page.
   useEffect(() => setRecentLimit(RECENT_PAGE_SIZE), [range, sliced.length]);
   const visibleRecents = useMemo(
     () => sliced.slice(0, recentLimit),
     [sliced, recentLimit],
   );
-  // Displayed aggregates must belong to the selected chip. A result from
-  // another range is treated as absent, so a switch shows the loading
-  // state instead of the previous window's numbers.
   const aggregatesForRange =
     useAggregates && rangeAggregates !== null && rangeAggregates.range === range
       ? rangeAggregates.data
@@ -788,9 +663,6 @@ export default function ProfilePane(p: Props) {
       : aggregatesError !== null
         ? "error"
         : "loading";
-  // Stats/clocks/genres: exact local slice for small libraries; Rust
-  // per-range aggregates (same 30s/skipped-long/dedupe rules) for
-  // lifetimes over the threshold — no full array in memory.
   const stats = useMemo(() => {
     if (aggregatesForRange) {
       return {
@@ -804,13 +676,6 @@ export default function ProfilePane(p: Props) {
     }
     return deriveStats(sliced);
   }, [aggregatesForRange, sliced]);
-  // Most-streamed genres: both data paths run the same join
-  // (`genresFromRanks`) over stream-ranked top-50 artists — Rust's
-  // precomputed ranks for large stores, `rankArtistsByStreams` over the
-  // slice otherwise — so the 51st artist's genre never counts and the
-  // branches agree. When the fetched artist list yields no genre, the
-  // join reads the row tags the caller has (the range page for large
-  // stores, the slice otherwise); the API count is the last resort.
   const genres = useMemo(() => {
     const weighted =
       aggregatesForRange
@@ -835,8 +700,6 @@ export default function ProfilePane(p: Props) {
     return best;
   }, [aggregatesForRange, clocks]);
 
-  // Next-page loader for large lifetimes: cursor paging appends the next
-  // 100 rows without ever holding the full store (render stays ≤~1k).
   const loadMorePage = useCallback(async () => {
     if (!pageCursor) return;
     const now = Date.now();
@@ -855,15 +718,11 @@ export default function ProfilePane(p: Props) {
         setPageCursor(typeof rec["nextCursor"] === "string" ? (rec["nextCursor"] as string) : null);
       }
     } catch {
-      // Paging never breaks the list.
     }
   }, [pageCursor]);
   const honesty = rangeHonestyNote(range, { hasImported });
   const topGenre = genres.length > 0 ? genres[0].genre : null;
 
-  // Same copy contract as the shared pane banner (quota vs rate), kept
-  // inline so this module never pulls the BrowsePane import chain into
-  // unit-test renders.
   const renderThrottle = (error: string | null, onRetry: () => void) => {
     if (error === null) return null;
     const quota = isQuotaMessage(error);

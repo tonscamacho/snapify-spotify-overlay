@@ -23,31 +23,16 @@ import { PaneStateBanner } from "./BrowsePane";
 interface Props {
   snapshot: PlayerSnapshot;
   progressMs: number;
-  /** Legacy global busy. The per-action flags win when set; a slow next
-   *  must never disable play/pause/previous (Track B). */
   busy?: boolean;
   busyPrev?: boolean;
   busyPlayPause?: boolean;
   busyNext?: boolean;
-  /** Cloud-confirm pending mark (Track B): the press applied locally and
-   *  Spotify has not confirmed yet. Display only — dims the card while
-   *  pending and clears on confirm or rollback. Never gates input. */
   pendingAction?: "play" | "pause" | "next" | "prev" | null;
   tier?: "premium" | "free";
   sdkDeviceId?: string | null;
   queuedCount?: number;
-  /** True while the app is in a throttled episode: pins the unified
-   *  banner above the player. Retry re-polls the player. */
   degraded?: boolean;
   onRetry?: () => void;
-  /** Render the mini card (circular art + marquee title/artist + thin
-   *  progress + shuffle/prev/play/next/repeat + expanding volume) instead
-   *  of the full player. The App sets this only
-   *  when the pane is EXPANDED but below the compact width (w < COMPACT_W,
-   *  360) or at/below the full content threshold (h <= PLAYER_FULL_H in
-   *  src/lib/layout.ts, floor-inclusive); collapsed stays header-only with
-   *  no mini in the DOM. Either the mini or the full player renders its
-   *  track text and Play/Pause, never both, so each resolves exactly once. */
   compact?: boolean;
   onPlay: () => void;
   onPause: () => void;
@@ -60,11 +45,6 @@ interface Props {
   onToast?: (kind: "success" | "info" | "error", text: string) => void;
 }
 
-/** Remembered playback destination, per device list. The SDK device id is
- *  ephemeral per session, so "sdk" remembers the *kind*; a Connect choice
- *  remembers the concrete device id and only restores when that id is still
- *  present. Restored as the panel selection on boot, never as a silent
- *  transfer. */
 export interface DeviceChoice {
   kind: "sdk" | "connect";
   deviceId?: string;
@@ -91,13 +71,9 @@ export function writeDeviceChoice(c: DeviceChoice): void {
   try {
     localStorage.setItem(DEVICE_CHOICE_KEY, JSON.stringify(c));
   } catch {
-    // Private mode. Choice lasts the session.
   }
 }
 
-/** Local per-episode resume store. Spotify keeps server-side progress for
- *  shows, but a local stamp survives account switches and offline gaps, and
- *  costs one tiny JSON blob. Keyed by episode (or chapter) id. */
 const EPISODE_RESUME_KEY = "snapify-episode-resume";
 const RESUME_SAVE_EVERY_MS = 5000;
 
@@ -132,7 +108,6 @@ export function writeEpisodeResume(episodeId: string, ms: number): void {
     for (const k of keys) trimmed[k] = store[k];
     localStorage.setItem(EPISODE_RESUME_KEY, JSON.stringify(trimmed));
   } catch {
-    // Private mode. Resume lasts the session.
   }
 }
 
@@ -140,7 +115,6 @@ const UPGRADE_TEXT =
   "Spotify Premium lets you play any track, podcast episode or audiobook, ad-free and with better audio quality. Go to spotify.com/premium to try it for free.";
 
 function openSpotifyUrl(uri: string, trackId: string): string {
-  // Link every Spotify surface back with exactly OPEN SPOTIFY.
   const parts = uri.split(":");
   if (parts.length === 3 && ["track", "episode", "album", "playlist", "artist", "show", "audiobook"].includes(parts[1])) {
     return `https://open.spotify.com/${parts[1]}/${parts[2]}`;
@@ -155,15 +129,8 @@ function uriIsEpisodic(uri: string): boolean {
 export default function PlayerPane(p: Props) {
   const [vol, setVol] = useState<number | null>(null);
   const [liked, setLiked] = useState(false);
-  // Like in flight: the heart is disabled until the write settles so a
-  // double-click cannot interleave save/remove out of order.
   const [likeBusy, setLikeBusy] = useState(false);
   const [resumeMs, setResumeMs] = useState<number | null>(null);
-  // Marquee: true only while the pointer hovers an overflowing title.
-  // Overflow is measured on enter (scrollWidth > clientWidth); short
-  // titles never set it so they stay static ellipsis. The mini card owns
-  // the same pair for its title and artist (miniMarquee names which one
-  // is running); both reuse the full-player --marquee-dist mechanics.
   const [marquee, setMarquee] = useState(false);
   const [miniMarquee, setMiniMarquee] = useState<"title" | "artist" | null>(null);
   const titleRef = useRef<HTMLDivElement>(null);
@@ -175,9 +142,6 @@ export default function PlayerPane(p: Props) {
   const shownVol = vol ?? s.volume ?? 50;
   const tier = p.tier ?? "premium";
   const isFree = tier === "free";
-  // Per-action busy (Track B): each transport button reads only its own
-  // flag, falling back to the legacy global. The pending mark dims the
-  // card (no new DOM, so no layout shift at 400x300) until cloud confirm.
   const busyPrev = p.busyPrev ?? p.busy ?? false;
   const busyPlayPause = p.busyPlayPause ?? p.busy ?? false;
   const busyNext = p.busyNext ?? p.busy ?? false;
@@ -186,9 +150,6 @@ export default function PlayerPane(p: Props) {
   const progressRef = useRef(p.progressMs);
   progressRef.current = p.progressMs;
 
-  // Reconcile the heart against server truth on every track change, so a
-  // stale optimistic state never renders. Toggles below stay optimistic and
-  // roll back on failure or disagreement.
   useEffect(() => {
     let live = true;
     setLiked(false);
@@ -201,15 +162,12 @@ export default function PlayerPane(p: Props) {
         if (live) setLiked(r[0] === true);
       })
       .catch(() => {
-        // Offline: keep the heart off rather than guessing.
       });
     return () => {
       live = false;
     };
   }, [track?.id]);
 
-  // Resume stamp: load on episode change, persist every few seconds while
-  // playing. Pristine starts (<5 s) clear the stamp.
   useEffect(() => {
     setResumeMs(null);
     if (!isEpisodic || !track) return;
@@ -228,14 +186,11 @@ export default function PlayerPane(p: Props) {
     return () => window.clearInterval(t);
   }, [isEpisodic, track?.id, s.isPlaying]);
 
-  // Marquee settles back to ellipsis on track change.
   useEffect(() => {
     setMarquee(false);
     setMiniMarquee(null);
   }, [track?.id]);
 
-  // Text-only destination line. Device switching lives in Settings; the
-  // pane only names where sound plays.
   const deviceLine =
     s.deviceName ??
     (p.sdkDeviceId && s.deviceId === p.sdkDeviceId ? "Snapify Overlay" : null) ??
@@ -247,7 +202,6 @@ export default function PlayerPane(p: Props) {
     try {
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     } catch {
-      // No matchMedia: fall through to measuring.
     }
     if (el.scrollWidth > el.clientWidth + 1) {
       const dist = el.scrollWidth - el.clientWidth;
@@ -260,17 +214,12 @@ export default function PlayerPane(p: Props) {
     setMarquee(false);
   };
 
-  // Mini marquee: same overflow-gated mechanics as the full-player title
-  // (measure on enter/focus, animate only when scrollWidth overflows by
-  // more than a pixel, reduced-motion stays static). Title and artist run
-  // one at a time so the row never moves twice at once.
   const startMiniMarquee = (which: "title" | "artist") => {
     const el = which === "title" ? miniTitleRef.current : miniArtistRef.current;
     if (!el) return;
     try {
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     } catch {
-      // No matchMedia: fall through to measuring.
     }
     if (el.scrollWidth > el.clientWidth + 1) {
       const dist = el.scrollWidth - el.clientWidth;
@@ -319,8 +268,6 @@ export default function PlayerPane(p: Props) {
     try {
       if (next) await api.librarySave([track.uri]);
       else await api.libraryRemove([track.uri]);
-      // Reconcile against server truth. A disagreement rolls back so the
-      // heart never lies; a reconcile failure keeps the optimistic state.
       try {
         const [saved] = await api.libraryContains([track.uri]);
         if (saved !== next) {
@@ -332,7 +279,6 @@ export default function PlayerPane(p: Props) {
           return;
         }
       } catch {
-        // Keep the optimistic state when the check itself fails.
       }
       p.onToast?.(
         "success",
@@ -644,20 +590,6 @@ export default function PlayerPane(p: Props) {
         />
       </div>
       </div>
-      {/* Mini player card (expanded-compact only): circular art +
-        marquee title/artist + thin progress + shuffle/prev/play/next/
-        repeat + an icon-button volume that expands to the same slider
-        (same set_volume + curved-gain contract as the full player).
-        Rendered only when the App flags the EXPANDED pane compact (narrow
-        w < 360 or at/below the full-content threshold PLAYER_FULL_H in
-        src/lib/layout.ts, floor-inclusive); collapsed renders no mini at
-        all (header-only). The full player hides via CSS whenever the mini
-        is present, so track text, Play/Pause, and the seek control resolve
-        exactly once. Shuffle/repeat/volume reuse the
-        .icon-btn active/disabled behavior (is-on dot, dim when busy,
-        tooltips/aria) at a smaller aux size so the closed row stays within
-        72 px with zero spill; the slider only takes width while the
-        volume cluster is hovered or focused. */}
       {p.compact === true && (
         <div
           className="mini-row"

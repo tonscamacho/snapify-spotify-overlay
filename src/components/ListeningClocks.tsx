@@ -1,25 +1,18 @@
 import { useState, type ReactElement } from "react";
 import type { ClockBucket } from "../lib/types";
 
-/** Clock chart kinds. Streams counts plays per hour; minutes sums
- *  listened minutes per hour. Both read the same 24 `ClockBucket`s. */
 export type ClockKind = "streams" | "minutes";
 
 const HOURS = 24;
 const STEP_DEG = 360 / HOURS;
-/** Half-gap between adjacent wedges so the ring reads as 24 ticks. */
 const GAP_DEG = 0.7;
 
 const CX = 100;
 const CY = 100;
-/** Outer radius at full scale; inner hole keeps the total legible. */
 const R_OUT = 92;
 const R_IN = 30;
-/** Baseline lift so a zero hour still paints (and hovers) as a ring. */
 const R_ZERO_LIFT = 1.5;
 
-/** "19:00 - 20:00: 12,609 streams". Hour wraps past midnight; the
- *  value formats with thousands separators. Pure. */
 export function formatClockTip(hour: number, value: number, unit: "streams" | "minutes"): string {
   const h = ((hour % HOURS) + HOURS) % HOURS;
   const next = (h + 1) % HOURS;
@@ -34,8 +27,6 @@ function polar(cx: number, cy: number, r: number, deg: number): [number, number]
   return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
 }
 
-/** Annular sector path for one hour wedge. Radius scales linearly by
- *  value/max; a zero max (or zero value) rests on the baseline ring. */
 function wedgePath(hour: number, value: number, max: number): string {
   const frac = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   const rOuter = R_IN + R_ZERO_LIFT + (R_OUT - R_IN - R_ZERO_LIFT) * frac;
@@ -57,14 +48,10 @@ function valuesFor(buckets: ClockBucket[], kind: ClockKind): number[] {
 interface CoxChartProps {
   kind: ClockKind;
   buckets: ClockBucket[];
-  /** Shared hover hour across both charts, or null when idle. */
   hover: number | null;
   onHover: (hour: number | null) => void;
 }
 
-/** One 24-wedge radial coxcomb: wedges sized by value/max, one tick
- *  spoke per hour, hover/focus tooltip per wedge. Static SVG; motion
- *  is an opacity-only hover transition (no keyframes). */
 function CoxChart(props: CoxChartProps): ReactElement {
   const { kind, buckets, hover, onHover } = props;
   const values = valuesFor(buckets, kind);
@@ -129,13 +116,6 @@ function CoxChart(props: CoxChartProps): ReactElement {
   );
 }
 
-/**
- * Stats.fm-style listening clocks: two 24-wedge radial coxcombs, one
- * for streams and one for minutes, sharing one hover hour. `buckets`
- * must hold all 24 hours (see `bucketListeningClocks` in lib/profile,
- * the single derivation site). Token colors only; readable at 320px;
- * clean in all four themes plus glass.
- */
 export default function ListeningClocks({ buckets }: { buckets: ClockBucket[] }): ReactElement {
   const [hover, setHover] = useState<number | null>(null);
   const full: ClockBucket[] = Array.from({ length: HOURS }, (_, hour) => {

@@ -4,8 +4,8 @@ import { MINIMAL_LAYOUT, buildFixtures } from "./fixtures";
 import fs from "node:fs";
 
 test.beforeEach(async ({ page }) => {
-  // Edit mode is seeded: the editor dock (pane chips, settings entry) is
-  // edit-only, and notch autohide stays off so the dock needs no hover.
+
+
   await stubTauri(page, { layout: MINIMAL_LAYOUT, edit: true });
   await page.goto("/");
 });
@@ -14,7 +14,7 @@ test("cycle preset swaps the visible pane set", async ({ page }) => {
   await expect(page.locator('section[data-pane="player"]')).toBeVisible();
   await expect(page.locator('section[data-pane="queue"]')).toHaveCount(0);
 
-  // Slim dock: the cycle control lives in Settings and commits immediately.
+
   await page.getByRole("button", { name: "Open settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
   await dialog.getByRole("button", { name: "Next preset" }).click();
@@ -83,7 +83,7 @@ test("toggle off/on restores the exact custom geometry", async ({ page }) => {
     fixtures: { queue: { ...(seed.queue as Record<string, unknown>) } },
   });
   await page.goto("/");
-  // Dismiss the coach pill so it never covers a control mid-test.
+
   await page.getByRole("button", { name: "Dismiss shortcut hint" }).click();
 
   const before = await playerBox(page);
@@ -96,7 +96,7 @@ test("toggle off/on restores the exact custom geometry", async ({ page }) => {
   await expect(page.locator('section[data-pane="player"]')).toBeVisible();
   expect(await playerBox(page)).toEqual(before);
 
-  // The toggle persisted as custom, not as a factory preset.
+
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("snapify-layout-v3")!));
   expect(saved.version).toBe(4);
   expect(saved.scenes[saved.activeScene].preset).toBe("custom");
@@ -108,13 +108,13 @@ test("reload keeps the persisted custom layout", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Dismiss shortcut hint" }).click();
 
-  // Hide the queue so there is a post-seed mutation to survive reload.
+
   await page.getByTitle("Toggle Queue pane").click();
   await expect(page.locator('section[data-pane="queue"]')).toHaveCount(0);
   const saved = await page.evaluate(() => localStorage.getItem("snapify-layout-v3"));
 
-  // Re-seed boot storage with the mutated arrangement, then reload: boot
-  // must load the custom geometry instead of a factory preset.
+
+
   await stubTauri(page, { layout: JSON.parse(saved!) });
   await page.reload();
   expect(await playerBox(page)).toEqual({ x: 100, y: 150, w: 340, h: 230 });
@@ -133,8 +133,8 @@ test("queue Browse reveals browse without destroying custom geometry", async ({ 
   const before = await playerBox(page);
   await expect(page.locator('section[data-pane="browse"]')).toHaveCount(0);
 
-  // Empty queue shows the Browse button (the old path applied the "full"
-  // preset here, resetting the player to 24,24).
+
+
   await page.locator('section[data-pane="queue"]').getByRole("button", { name: "Browse" }).click();
   await expect(page.locator('section[data-pane="browse"]')).toBeVisible();
   expect(await playerBox(page)).toEqual(before);
@@ -152,7 +152,7 @@ test("preset select previews without persisting; Apply saves, Revert restores", 
   await expect(dialog).toBeVisible();
   const presetGroup = dialog.getByRole("group", { name: "Preset" });
 
-  // Preview: stage repaints, storage does not.
+
   await presetGroup.getByRole("button", { name: "lyrics", exact: true }).click();
   await expect(page.locator('section[data-pane="lyrics"]')).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Apply" })).toBeVisible();
@@ -160,12 +160,12 @@ test("preset select previews without persisting; Apply saves, Revert restores", 
   expect(saved.scenes[saved.activeScene].preset).toBe("minimal");
   expect(saved.scenes[saved.activeScene].panes.some((p) => p.type === "lyrics")).toBe(false);
 
-  // Revert: back to the untouched arrangement.
+
   await dialog.getByRole("button", { name: "Revert" }).click();
   await expect(page.locator('section[data-pane="lyrics"]')).toHaveCount(0);
   await expect(page.locator('section[data-pane="player"]')).toBeVisible();
 
-  // Apply: the preview persists.
+
   await presetGroup.getByRole("button", { name: "full", exact: true }).click();
   await expect(page.locator('section[data-pane="queue"]')).toBeVisible();
   await dialog.getByRole("button", { name: "Apply" }).click();
@@ -202,7 +202,7 @@ test("Reset still restores the default arrangement", async ({ page }) => {
 
 test("Ctrl+Z in edit mode undoes the last geometry change", async ({ page }) => {
   await page.getByRole("button", { name: "Dismiss shortcut hint" }).click();
-  // Edit mode is seeded (the dock is edit-only): no toggle needed.
+
   const undo = page.getByRole("button", { name: "Undo layout change" });
   await expect(undo).toBeDisabled();
 
@@ -211,7 +211,7 @@ test("Ctrl+Z in edit mode undoes the last geometry change", async ({ page }) => 
   await expect(queue).toBeVisible();
   await expect(undo).toBeEnabled();
 
-  // Focus sits on the chip (a button, not an input), so Ctrl+Z reaches undo.
+
   await page.keyboard.press("Control+z");
   await expect(queue).toHaveCount(0);
   await expect(undo).toBeDisabled();
@@ -224,25 +224,25 @@ test("dock has labeled distinct controls and wraps at 800px", async ({ page }) =
   const dock = page.locator(".dock");
   await expect(dock).toBeVisible();
 
-  // Seeded edit + interactive: the edit control shows its action ("Lock").
+
   let labels = (await dock.locator(".dock-label").allTextContents()).map((s) => s.trim());
   for (const want of ["Hide", "Lock", "Pass", "Undo", "Settings", "Done", "Close"]) {
     expect(labels).toContain(want);
   }
-  // Already in edit mode, drop to pass-through: the control now
-  // offers the opposite action ("Interact").
+
+
   await page.getByRole("button", { name: "Toggle interact" }).click();
   labels = (await dock.locator(".dock-label").allTextContents()).map((s) => s.trim());
   expect(labels).toContain("Interact");
   expect(labels).toContain("Lock");
 
-  // Every tbtn carries a visible text label next to a distinct icon.
+
   const glyphs = await dock.locator(".tbtn svg").evaluateAll((els) =>
     els.map((el) => el.innerHTML),
   );
   expect(new Set(glyphs).size).toBe(glyphs.length);
 
-  // Wrap: the toolbar never overflows a narrow window.
+
   expect(await dock.evaluate((el) => getComputedStyle(el).flexWrap)).toBe("wrap");
   const box = await dock.boundingBox();
   if (!box) throw new Error("dock has no box");
@@ -251,12 +251,12 @@ test("dock has labeled distinct controls and wraps at 800px", async ({ page }) =
   await dock.screenshot({ path: "verify/web/test-results/dock-800.png" });
 });
 
-// Overlay window-chrome paint lock (PR3): the only visible pixels outside
-// interactive elements are those elements themselves — no fullscreen or
-// pill-shaped grey halo. Pill backgrounds stay clipped inside the radius in
-// every theme/surface, the narrow nowrap-scroll dock never paints a
-// full-width bar, the modal dim exists only while open, and toasts layer
-// above the dock.
+
+
+
+
+
+
 test("overlay chrome paints only inside interactive elements", async ({ page }) => {
   const chromeSelectors = [
     "section.pane",
@@ -283,7 +283,7 @@ test("overlay chrome paints only inside interactive elements", async ({ page }) 
     fs.writeFileSync(`verify/web/test-results/${name}.json`, JSON.stringify(info));
   };
 
-  // Wide solid: the root paints nothing; pill backgrounds stay in the radius.
+
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.reload();
   const pill = page.getByRole("button", { name: "Dismiss shortcut hint" });
@@ -302,7 +302,7 @@ test("overlay chrome paints only inside interactive elements", async ({ page }) 
   expect(await dock.evaluate((el) => getComputedStyle(el).borderRadius)).toContain(
     "999px",
   );
-  // Toasts layer above the dock.
+
   const layers = await page.evaluate(() => {
     const num = (sel: string) => {
       const el = document.querySelector(sel);
@@ -316,7 +316,7 @@ test("overlay chrome paints only inside interactive elements", async ({ page }) 
   await pill.click();
   await capture("chrome-wide");
 
-  // Wrap@800px: the pill wraps, never overflows, background still clipped.
+
   await page.setViewportSize({ width: 800, height: 600 });
   await page.reload();
   await expect(dock).toBeVisible();
@@ -330,7 +330,7 @@ test("overlay chrome paints only inside interactive elements", async ({ page }) 
   );
   await capture("chrome-800");
 
-  // Modal dim exists only while open and never intercepts clicks.
+
   expect(await page.locator(".modal-back").count()).toBe(0);
   await page.getByRole("button", { name: "Open settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
@@ -347,7 +347,7 @@ test("overlay chrome paints only inside interactive elements", async ({ page }) 
   await expect(dialog).toHaveCount(0);
   expect(await page.locator(".modal-back").count()).toBe(0);
 
-  // Glass: the blur stays on the pill, never fullscreen.
+
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.reload();
   await page.getByRole("button", { name: "Open settings" }).click();
@@ -365,7 +365,7 @@ test("overlay chrome paints only inside interactive elements", async ({ page }) 
   if (!glassBox) throw new Error("dock has no box in glass");
   expect(glassBox.width).toBeLessThan(1280);
   await capture("chrome-glass");
-  // Restore solid before the light pass.
+
   await page.getByRole("button", { name: "Open settings" }).click();
   await expect(dialog).toBeVisible();
   await dialog
@@ -375,7 +375,7 @@ test("overlay chrome paints only inside interactive elements", async ({ page }) 
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 
-  // Light: no fullscreen wash, pill scoping intact.
+
   await page.getByRole("button", { name: "Open settings" }).click();
   await expect(dialog).toBeVisible();
   await dialog
@@ -391,7 +391,7 @@ test("overlay chrome paints only inside interactive elements", async ({ page }) 
     "padding-box",
   );
   await capture("chrome-light");
-  // Restore dark.
+
   await page.getByRole("button", { name: "Open settings" }).click();
   await expect(dialog).toBeVisible();
   await dialog
@@ -401,7 +401,7 @@ test("overlay chrome paints only inside interactive elements", async ({ page }) 
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 
-  // True narrow: the bottom icon row scrolls, never a full-width bar.
+
   await page.setViewportSize({ width: 420, height: 800 });
   await page.reload();
   await expect(page.locator(".app")).toHaveAttribute("data-narrow", "true");
@@ -430,11 +430,11 @@ test("first-run coach pill shows the keys, then dismisses forever", async ({ pag
   await expect(page.getByRole("button", { name: "Dismiss shortcut hint" })).toHaveCount(0);
 });
 
-// Coach-pill region gap (PR1 fold-in): the pill is in the interactive-mode
-// regions, so it is clickable when visible. Passive click-through is intact
-// by construction (Rust ignores regions unless interactive + the window
-// starts with ignoreCursorEvents), and the empty-stage spec in
-// overlay-passthrough covers the passthrough geometry.
+
+
+
+
+
 test("coach pill is topmost under its center and covered by reported regions", async ({
   page,
 }) => {
@@ -446,7 +446,7 @@ test("coach pill is topmost under its center and covered by reported regions", a
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;
 
-  // Interactive mode (seeded): the pill itself wins hit-testing at its center.
+
   const hit = await page.evaluate(
     ({ x, y }) => {
       const el = document.elementFromPoint(x, y) as HTMLElement | null;
@@ -459,13 +459,13 @@ test("coach pill is topmost under its center and covered by reported regions", a
   );
   expect(hit).toBe("pill");
 
-  // And the reported hit-regions cover the pill, so Rust makes it clickable.
-  // The first regions push can race layout load with a stale rect (mount
-  // reports once before panes settle); the debounced follow-up corrects it,
-  // so poll until the latest report covers. Mode flips ride the atomic
-  // set_overlay_mode_with_regions invoke (single mode+regions apply, no
-  // stale interim); debounced churn still uses set_overlay_regions. Accept
-  // either path so the spec locks behavior, not the invoke name.
+
+
+
+
+
+
+
   await expect
     .poll(
       async () => {
@@ -495,9 +495,9 @@ test("Alt+Arrows moves the focused pane, persists, flashes guides, undoes", asyn
   await page.goto("/");
   await page.getByRole("button", { name: "Dismiss shortcut hint" }).click();
 
-  // Focus the player pane so the keyboard target is deterministic: the
-  // title (not the handle center, where the edit-mode opacity slider sits —
-  // focusing that input would make the key handler yield to it).
+
+
+
   await page.locator('section[data-pane="player"] .pane-title').click();
   const before = await playerBox(page);
   expect(before).toEqual({ x: 100, y: 150, w: 340, h: 230 });
@@ -506,15 +506,15 @@ test("Alt+Arrows moves the focused pane, persists, flashes guides, undoes", asyn
   await expect
     .poll(async () => (await playerBox(page)).x, { timeout: 5000 })
     .toBe(before.x + 8);
-  // Snap to the queue's y (same row) flashes a horizontal guide.
+
   await expect(page.locator(".guide-h")).toHaveCount(1);
 
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("snapify-layout-v3")!));
   expect(saved.scenes[saved.activeScene].preset).toBe("custom");
   expect(saved.scenes[saved.activeScene].panes.find((p) => p.type === "player")).toMatchObject({ x: before.x + 8, y: 150 });
 
-  // The nudge is one undo step: Ctrl+Z in edit mode restores it.
-  // (Edit mode is seeded: no toggle needed.)
+
+
   await page.keyboard.press("Control+z");
   await expect
     .poll(async () => (await playerBox(page)).x, { timeout: 5000 })
@@ -525,15 +525,15 @@ test("Alt+Shift+Arrows resizes the focused pane and persists", async ({ page }) 
   await stubTauri(page, { layout: CUSTOM_LAYOUT, edit: true });
   await page.goto("/");
   await page.getByRole("button", { name: "Dismiss shortcut hint" }).click();
-  // Title, not the handle center (see the Alt+Arrows test above).
+
   await page.locator('section[data-pane="player"] .pane-title').click();
 
   await page.keyboard.press("Alt+Shift+ArrowRight");
   await expect
     .poll(async () => (await playerBox(page)).w, { timeout: 5000 })
     .toBe(348);
-  // 230+8=238 snaps to the queue pane's bottom edge (150+236=386): the
-  // keyboard path reuses snapSize, so the snap is the correct outcome.
+
+
   await page.keyboard.press("Alt+Shift+ArrowDown");
   await expect
     .poll(async () => (await playerBox(page)).h, { timeout: 5000 })
@@ -547,7 +547,7 @@ test("resize handles are sliders: labeled, valued, keyboard-operable, focus-ring
   await stubTauri(page, { layout: CUSTOM_LAYOUT, edit: true });
   await page.goto("/");
   await page.getByRole("button", { name: "Dismiss shortcut hint" }).click();
-  // Edit mode is seeded (resize handles are edit-only): no toggle needed.
+
 
   const east = page.locator('section[data-pane="player"] .rz-e');
   await expect(east).toHaveAttribute("role", "slider");
@@ -559,7 +559,7 @@ test("resize handles are sliders: labeled, valued, keyboard-operable, focus-ring
   await expect(corner).toHaveAttribute("aria-valuetext", "340 by 230 pixels");
 
   await east.focus();
-  // Visible focus ring (handles are divs, outside the generic button rule).
+
   const outline = await east.evaluate((el) => getComputedStyle(el).outlineWidth);
   expect(outline).toBe("2px");
 
@@ -602,7 +602,7 @@ test("Game/Focus/Stream swap per-scene geometry and persist it", async ({ page }
   await page.goto("/");
   await page.getByRole("button", { name: "Dismiss shortcut hint" }).click();
 
-  // Game: player only. Slim dock: scenes live in the Settings Scene seg.
+
   await page.getByRole("button", { name: "Open settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
   const scenes = dialog.getByRole("group", { name: "Scene" });
@@ -610,7 +610,7 @@ test("Game/Focus/Stream swap per-scene geometry and persist it", async ({ page }
   await expect(page.locator('section[data-pane="lyrics"]')).toHaveCount(0);
   await expect(page.locator('section[data-pane="queue"]')).toHaveCount(0);
 
-  // Focus swaps in its own arrangement.
+
   await scenes.getByRole("button", { name: "Focus", exact: true }).click();
   await expect(page.locator('section[data-pane="lyrics"]')).toBeVisible();
   await expect(scenes.getByRole("button", { name: "Focus", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -618,14 +618,14 @@ test("Game/Focus/Stream swap per-scene geometry and persist it", async ({ page }
   expect(saved.version).toBe(4);
   expect(saved.activeScene).toBe("focus");
 
-  // Per-scene divergence: hide the player in Focus only. The dock chip sits
-  // behind the modal overlay, so close Settings first.
+
+
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await page.getByTitle("Toggle Player pane").click();
   await expect(page.locator('section[data-pane="player"]')).toHaveCount(0);
 
-  // Game still has its player; back in Focus the player stays hidden.
+
   await page.getByRole("button", { name: "Open settings" }).click();
   await scenes.getByRole("button", { name: "Game", exact: true }).click();
   await page.keyboard.press("Escape");
@@ -639,7 +639,7 @@ test("Game/Focus/Stream swap per-scene geometry and persist it", async ({ page }
   expect(saved.scenes.focus.panes.find((p) => p.type === "player").visible).toBe(false);
   expect(saved.scenes.game.panes.find((p) => p.type === "player").visible).toBe(true);
 
-  // The active scene survives reload.
+
   await stubTauri(page, { layout: JSON.parse(JSON.stringify(saved)) });
   await page.reload();
   await expect(page.locator('section[data-pane="lyrics"]')).toBeVisible();
@@ -653,8 +653,8 @@ test("stored v3 migrates into every v4 scene", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Dismiss shortcut hint" }).click();
 
-  // The v3 seed upgrades to a v4 doc on boot, parked on Game, with the
-  // custom arrangement seeded into every scene.
+
+
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("snapify-layout-v3")!));
   expect(saved.version).toBe(4);
   expect(saved.activeScene).toBe("game");
@@ -670,7 +670,7 @@ test("pause auto-hide hides the stage after 2.5s; resume restores; Dim ghosts", 
   const app = page.locator(".app");
   const player = page.locator('section[data-pane="player"]');
 
-  // Slim dock: Auto-hide/Dim live in Settings now, scoped to the modal.
+
   await page.getByRole("button", { name: "Open settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
   await expect(dialog).toBeVisible();
@@ -683,21 +683,21 @@ test("pause auto-hide hides the stage after 2.5s; resume restores; Dim ghosts", 
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 
-  // Seeded playing: pause, wait out the fixed delay, the stage hides.
+
   await player.getByRole("button", { name: "Pause", exact: true }).click();
   await expect(player.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   await expect(app).toHaveAttribute("data-stream", "hidden", { timeout: 8000 });
 
-  // Resume restores instantly.
+
   await player.getByRole("button", { name: "Play", exact: true }).click();
   await expect(app).not.toHaveAttribute("data-stream", "hidden");
 
-  // The toggle persists outside scene geometry.
+
   expect(await page.evaluate(() => localStorage.getItem("snapify-stream"))).toBe(
     JSON.stringify({ hideOnPause: true, dimInstead: false }),
   );
 
-  // Dim ghosts instead of hiding.
+
   await page.getByRole("button", { name: "Open settings" }).click();
   await dim.check();
   await expect(dim).toBeChecked();
@@ -741,22 +741,22 @@ test("narrow browse shows a section select; lists skip off-screen paint", async 
   await page.goto("/");
   await page.getByRole("button", { name: "Dismiss shortcut hint" }).click();
 
-  // The browse pane needs revealing: the narrow layout seeds it visible.
+
   const browse = page.locator('section[data-pane="browse"]');
   await expect(browse).toBeVisible();
 
-  // Under a 380 px container the library tab buttons are gone and the
-  // select shows instead (the narrow layout seeds the pane visible).
+
+
   await expect(browse.getByLabel("Library section")).toBeVisible();
   await expect(browse.locator(".lib-tab")).toHaveCount(0);
-  // The wider tablist shell (Library/Search/Profile) is still in the tree.
+
   await expect(browse.locator('[role="tablist"]')).toBeVisible();
 
-  // The select drives the same section state.
+
   await browse.getByLabel("Library section").selectOption("tracks");
   await expect(browse.getByLabel("Library section")).toHaveValue("tracks");
 
-  // Headless no-jank assertion: long lists carry content-visibility.
+
   const cv = await browse
     .locator("ol.queue")
     .first()

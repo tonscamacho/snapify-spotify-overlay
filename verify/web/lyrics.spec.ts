@@ -37,8 +37,8 @@ test("clicking the active line seeks to its cue", async ({ page }) => {
     .toContain(ACTIVE_CUE_T);
 });
 
-// 1 s-spaced cues around the 65 s fixture progress; with no calibration
-// stepper the active line follows raw cue timing.
+
+
 const OFFSET_CUES: LyricCueFixture[] = [
   { t: 60000, text: "early line" },
   { t: 63000, text: "warming up" },
@@ -48,8 +48,8 @@ const OFFSET_CUES: LyricCueFixture[] = [
   { t: 70000, text: "later line" },
 ];
 
-// Paused player: positionMs stays pinned at 65 s (no interpolation
-// tick, no sawtooth), so cue-boundary assertions are deterministic.
+
+
 function pausedPlayer(trackId: string) {
   return {
     is_playing: false,
@@ -124,11 +124,11 @@ test("word-timed cues render word highlight, plain cues interpolate", async ({
   });
   const active = page.locator('section[data-pane="lyrics"] button.line.on');
   await expect(active).toContainText("half way home");
-  // First word elapsed at exactly 65 s; the tail words are still pending.
-  // (Done spans carry both classes, so pending selects :not(.w-done).)
+
+
   await expect(active.locator("span.w-done")).toHaveCount(1);
   await expect(active.locator("span.w:not(.w-done)")).toHaveCount(2);
-  // A cue without word timing renders its plain text as before.
+
   await expect(
     page.locator('section[data-pane="lyrics"] button.line', { hasText: "later line" }),
   ).toBeVisible();
@@ -159,10 +159,10 @@ test("translation batches visible lines with auto-detect and lang tags", async (
   await expect
     .poll(async () => tagged.count(), { timeout: 15000 })
     .toBeGreaterThanOrEqual(2);
-  // Batch, not active-line-only: more than the one active line resolves.
+
   await expect.poll(async () => seen.length, { timeout: 15000 }).toBeGreaterThanOrEqual(2);
-  // Source auto-detect: no assumed English source in any request.
-  // (Playwright reports the URL decoded, so the pipe stays literal.)
+
+
   expect(seen.length).toBeGreaterThan(0);
   for (const url of seen) {
     expect(url).toContain("langpair=autodetect|es");
@@ -194,7 +194,7 @@ test("track change replaces translations, leaving no stale lines", async ({
     { timeout: 15000 },
   );
 
-  // New track, new lines: the old batch must not linger under it.
+
   await gotoWithLyrics(page, {
     trackId: "verify-track-02",
     synced: true,

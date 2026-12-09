@@ -2,13 +2,13 @@ import { test, expect } from "@playwright/test";
 import { stubTauri, commandsNamed } from "./tauri-mock";
 import { TRACK_NAME, TRACK_ARTISTS } from "./fixtures";
 
-// Track gate (2.5.4): collapsed is header-only (no mini in the DOM); the
-// mini is an expanded-only compact state (w < COMPACT_W 360 or
-// h <= 190 floor-inclusive) — circular cover + marquee title/artist +
-// thin progress + shuffle/prev/play/next/repeat + expanding volume — at
-// most 72 px tall with zero spill, and track text plus transport resolve
-// exactly once. Volume rides an icon-button that expands to the same
-// slider on hover/focus (closed it costs one aux slot, nothing else).
+
+
+
+
+
+
+
 
 function layoutFor(w: number, collapsed: boolean, h = 260) {
   return {
@@ -57,7 +57,7 @@ async function expectMiniCard(page, shot: string) {
   const mini = player.locator(".mini-row");
   await expect(mini).toBeVisible();
   await expect(player.locator(".player-full")).toBeHidden();
-  // Reference content: cover, title, artist, progress, five transport buttons.
+
   await expect(mini.locator("img.mini-cover")).toBeVisible();
   await expect(mini.locator(".mini-title")).toContainText(TRACK_NAME);
   await expect(mini.locator(".mini-artist")).toContainText(TRACK_ARTISTS);
@@ -70,8 +70,8 @@ async function expectMiniCard(page, shot: string) {
   expect(fillW.px).toBeGreaterThan(0);
   await expect(mini.getByRole("button", { name: "Previous track" })).toBeVisible();
   await expect(mini.getByRole("button", { name: "Next track" })).toBeVisible();
-  // Shuffle + repeat flank the transport, reusing the full-player
-  // behavior: icon-btn, aria-pressed, tooltips, disabled when free.
+
+
   const shuffle = mini.getByRole("button", { name: "Toggle shuffle" });
   const repeat = mini.getByRole("button", { name: "Cycle repeat mode" });
   await expect(shuffle).toBeVisible();
@@ -80,18 +80,18 @@ async function expectMiniCard(page, shot: string) {
   await expect(repeat).toHaveAttribute("aria-pressed", "false");
   await expect(shuffle).toHaveClass(/mini-aux/);
   await expect(repeat).toHaveClass(/mini-aux/);
-  // Mini volume: the icon-button is always present and the slider rides
-  // the same set_volume contract (asserted live in mini-marquee-volume);
-  // closed it holds zero width so the row keeps its cap.
+
+
+
   await expect(mini.getByRole("button", { name: "Adjust volume" })).toBeVisible();
   await expect(mini.locator("input.vol")).toHaveCount(1);
   await expect(mini.locator("input.vol")).toHaveAttribute("aria-valuetext", "80 percent");
-  // Single resolution: exactly one accessible Play/Pause in the pane —
-  // display:none keeps the full player's twin out of the a11y tree.
+
+
   await expect(
     player.getByRole("button", { name: "Pause", exact: true }),
   ).toHaveCount(1);
-  // Zero spill: nothing scrolls inside the row, body, or pane box.
+
   for (const sel of [
     'section[data-pane="player"] .mini-row',
     'section[data-pane="player"] .pane-body',
@@ -131,15 +131,15 @@ test("collapsed player is header-only on narrow stage", async ({ page }) => {
 });
 
 test("expanded compact mini card at 280px", async ({ page }) => {
-  // Narrow but not collapsed: below COMPACT_W the React gate + 359 px
-  // container query swap the full player for the same mini card; the row
-  // itself stays compact.
+
+
+
   await stubTauri(page, { layout: layoutFor(280, false) });
   await page.goto("/");
   const player = page.locator('section[data-pane="player"]');
   await expect(player).not.toHaveAttribute("data-collapsed", "true");
   await expectMiniCard(page, "mini-shuffle-280.png");
-  // Light theme keeps the same exquisite mini: recolor only, no layout shift.
+
   await page.evaluate(() => {
     document.querySelector(".app")?.setAttribute("data-theme", "light");
   });
@@ -149,8 +149,8 @@ test("expanded compact mini card at 280px", async ({ page }) => {
 
 for (const w of [300, 340]) {
   test(`expanded compact mini card at ${w}px (reachable by normal resize)`, async ({ page }) => {
-    // 2.5.2 gate (w < 360): these widths are reachable by normal drag
-    // resize (min 280) and must show the mini, not a squeezed full player.
+
+
     await stubTauri(page, { layout: layoutFor(w, false) });
     await page.goto("/");
     await expectMiniCard(page, `mini-shuffle-${w}.png`);
@@ -158,8 +158,8 @@ for (const w of [300, 340]) {
 }
 
 test("expanded full player above the compact gate", async ({ page }) => {
-  // Tall-wide stays full: w=400 clears w<360 and h=260 clears h<=190, so
-  // the full player renders and no mini reaches the DOM.
+
+
   await stubTauri(page, { layout: layoutFor(400, false, 260) });
   await page.goto("/");
   const player = page.locator('section[data-pane="player"]');
@@ -170,16 +170,16 @@ test("expanded full player above the compact gate", async ({ page }) => {
 });
 
 test("expanded compact mini card at the height floor (h=190, reachable)", async ({ page }) => {
-  // Floor-inclusive height arm: the normal drag minimum (h=190) itself
-  // reaches mini without lowering drag minima, even when wide.
+
+
   await stubTauri(page, { layout: layoutFor(400, false, 190) });
   await page.goto("/");
   await expectMiniCard(page, "mini-shuffle-h190.png");
 });
 
 test("expanded compact mini card when short", async ({ page }) => {
-  // Short stage: the boot clamp yields to the compact floor (h<=190), so
-  // an EXPANDED wide pane still swaps the full player for the mini card.
+
+
   await page.setViewportSize({ width: 800, height: 170 });
   await stubTauri(page, { layout: layoutFor(340, false, 260) });
   await page.goto("/");
@@ -205,7 +205,7 @@ test("mini shuffle + repeat fire the matching commands", async ({ page }) => {
     .poll(async () => (await commandsNamed(page, "set_repeat")).length, { timeout: 10000 })
     .toBeGreaterThan(0);
 
-  // Single resolution still holds after both presses.
+
   await expect(player.getByRole("button", { name: "Pause", exact: true })).toHaveCount(1);
   await page.screenshot({ path: "docs/bug-reports/2.5.3/mini-shuffle-commands.png" });
 });

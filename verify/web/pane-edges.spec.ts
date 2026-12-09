@@ -24,9 +24,9 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 
-// Repro for panes stranded past the screen edge: the boot clamp used the
-// pane-type minimum instead of the pane's own size, so anything wider than
-// its minimum kept hanging off-screen after every launch.
+
+
+
 test("boot pulls a stranded pane fully on-screen", async ({ page }) => {
   const pane = page.locator('section[data-pane="player"]');
   await expect(pane).toBeVisible();
@@ -41,7 +41,7 @@ test("boot pulls a stranded pane fully on-screen", async ({ page }) => {
 });
 
 test("dragged pane cannot leave the east edge", async ({ page }) => {
-  // Edit mode is seeded (pane drags are edit-only): no toggle needed.
+
   const pane = page.locator('section[data-pane="player"]');
   await expect(pane).toBeVisible();
   const handle = pane.locator(".pane-handle");

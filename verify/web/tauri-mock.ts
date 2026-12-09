@@ -7,31 +7,20 @@ export interface InvokedCall {
 }
 
 export interface StubTauriOptions {
-  /** Deep-merged over the default fixtures (shallow per top-level key). */
+
   fixtures?: Partial<VerifyFixtures>;
-  /** When set, seeded into localStorage as snapify-layout-v3 before boot. */
+
   layout?: Record<string, unknown> | null;
-  /** Seeds snapify-interact (panes stay interactive). Defaults to true. */
+
   interact?: boolean;
-  /** Seeds snapify-edit: the editor dock/notch render only while editing.
-   *  Defaults to false; specs that drive dock controls pass edit: true. */
+
   edit?: boolean;
-  /** Seeds snapify-notch-hover. Defaults to false so an edit-seeded dock
-   *  stays visible without hover choreography; the autohide-ON path is
-   *  covered by notch-hover.spec.ts (plus the layout.ts default-true unit
-   *  test for the missing-key default). */
+
   notchHover?: boolean;
   authStatus?: { logged_in: boolean; awaiting_callback: boolean } | null;
 }
 
-/**
- * Builds the addInitScript payload. Plain ES2019 in a template string on
- * purpose: it must run verbatim in the browser before any app module loads.
- * It replicates the mockIPC/mockWindows contract from @tauri-apps/api/mocks
- * (invoke + transformCallback/unregisterCallback/runCallback + metadata)
- * backed by the given fixtures, and records every command in
- * window.__INVOKED__ for assertions.
- */
+
 function buildInitScript(
   fixtures: VerifyFixtures,
   layout: Record<string, unknown> | null,
@@ -47,7 +36,6 @@ function buildInitScript(
     "(" +
     "function(FIXTURES, SEED_LAYOUT, SEED_INTERACT, SEED_EDIT, SEED_NOTCH, SEED_AUTH) {\n" +
     "  function safeSetItem(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }\n" +
-    "  // Private mode: prefs last the session.\n" +
     "  safeSetItem('snapify-interact', SEED_INTERACT ? '1' : '0');\n" +
     "  safeSetItem('snapify-edit', SEED_EDIT ? '1' : '0');\n" +
     "  safeSetItem('snapify-notch-hover', SEED_NOTCH ? '1' : '0');\n" +
@@ -110,10 +98,10 @@ function buildInitScript(
     "  window.__MOCK_FAIL_NEXT__ = function (cmd, error, times) {\n" +
     "    mockFaults[cmd] = { error: error, remaining: times || 1 };\n" +
     "  };\n" +
-    // Slow-cloud injector (Track B): holds the next N invocations of one
-    // command for ms before answering, so specs can prove the UI reacts
-    // (optimistic state, per-action busy) before the cloud resolves.
-    // Mock-side only; the invoke contract is untouched.
+
+
+
+
     "  var mockDelays = {};\n" +
     "  window.__MOCK_DELAY_NEXT__ = function (cmd, ms, times) {\n" +
     "    mockDelays[cmd] = { ms: ms, remaining: times || 1 };\n" +
@@ -394,22 +382,18 @@ function buildInitScript(
   );
 }
 
-/** Seed localStorage before boot without failing in private mode. */
+
 export async function seedStorage(page: Page, entries: Record<string, string>): Promise<void> {
   await page.addInitScript((seed) => {
     try {
       for (const [k, v] of Object.entries(seed as Record<string, string>)) localStorage.setItem(k, v);
     } catch {
-      /* private mode: prefs last the session */
+
     }
   }, entries);
 }
 
-/**
- * Installs the Tauri v2 boundary stub (plus Spotify SDK + localStorage seeds)
- * so the real src/main.tsx -> src/App.tsx boots logged-in with fixtures.
- * Call before page.goto(); the init script re-runs on every reload.
- */
+
 export async function stubTauri(page: Page, opts: StubTauriOptions = {}): Promise<VerifyFixtures> {
   const fixtures = buildFixtures(opts.fixtures);
   await page.addInitScript(
@@ -422,8 +406,8 @@ export async function stubTauri(page: Page, opts: StubTauriOptions = {}): Promis
       opts.authStatus ?? null,
     ),
   );
-  // index.html references the real SDK tag; the suite stays hermetic via
-  // the route stub below, which fires the ready callback.
+
+
   await page.route(/sdk\.scdn\.co/, (route) =>
     route.fulfill({
       status: 200,
@@ -434,7 +418,7 @@ export async function stubTauri(page: Page, opts: StubTauriOptions = {}): Promis
   return fixtures;
 }
 
-/** Every Tauri command invoked so far, in order. */
+
 export async function invokedCommands(page: Page): Promise<InvokedCall[]> {
   return page.evaluate(() => {
     const w = window as unknown as { __INVOKED__?: InvokedCall[] };
@@ -442,14 +426,13 @@ export async function invokedCommands(page: Page): Promise<InvokedCall[]> {
   });
 }
 
-/** Args of every invocation of one command, in order. */
+
 export async function commandsNamed(page: Page, cmd: string): Promise<Record<string, unknown>[]> {
   const all = await invokedCommands(page);
   return all.filter((c) => c.cmd === cmd).map((c) => c.args ?? {});
 }
 
-/** Fail the next N invocations of one command with a throttle-style error.
- *  Used for 429 fixtures: the mock throws, the app queues, then flushes. */
+
 export async function failNext(page: Page, cmd: string, error: string, times = 1): Promise<void> {
   await page.evaluate(
     ([c, e, n]) => {
@@ -462,9 +445,7 @@ export async function failNext(page: Page, cmd: string, error: string, times = 1
   );
 }
 
-/** Hold the next N invocations of one command for ms before answering.
- *  Used for slow-cloud fixtures: the mock answers late, so the spec can
- *  prove the UI reacted (optimistic flip, per-action busy) first. */
+
 export async function delayNext(page: Page, cmd: string, ms: number, times = 1): Promise<void> {
   await page.evaluate(
     ([c, m, n]) => {
@@ -477,7 +458,7 @@ export async function delayNext(page: Page, cmd: string, ms: number, times = 1):
   );
 }
 
-/** Seed the dialog pick + file text for history-import specs. */
+
 export async function mockHistoryFile(page: Page, path: string | null, text: string | null): Promise<void> {
   await page.evaluate(
     ([p, t]) => {
@@ -498,9 +479,7 @@ export async function mockHistoryFile(page: Page, path: string | null, text: str
   );
 }
 
-/** Seed a multi-file dialog pick. `texts` maps path -> file text;
- *  `errors` maps path -> read error (import continues with a note).
- *  Pass `paths: null` to simulate dialog cancel. */
+
 export async function mockHistoryFiles(
   page: Page,
   paths: string[] | null,

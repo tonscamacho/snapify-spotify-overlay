@@ -2,10 +2,10 @@ import { test, expect } from "@playwright/test";
 import { stubTauri } from "./tauri-mock";
 import { TRACK_NAME } from "./fixtures";
 
-// Track Scaling (2.5.2): an expanded full player resized much bigger
-// scales art + type + transport proportionally with no spill. Narrow
-// compact (mini card) is covered by compact-player.spec.ts and untouched
-// here — every growth tier fires at >=480 px container width.
+
+
+
+
 
 function layoutFor(w: number) {
   return {
@@ -64,23 +64,23 @@ for (const t of TIERS) {
     const player = page.locator('section[data-pane="player"]');
     await expect(player.getByText(TRACK_NAME)).toBeVisible();
 
-    // Full player on stage, mini card never renders this wide.
+
     await expect(player.locator(".player-full")).toBeVisible();
     await expect(player.locator(".mini-row")).toHaveCount(0);
 
-    // Art grows with the pane instead of sitting at the 148 px cap.
+
     const artW = await player
       .locator(".art-top .art-img")
       .evaluate((el) => el.getBoundingClientRect().width);
     expect(artW).toBeGreaterThan(t.artMin);
 
-    // Type grows with the pane instead of capping at 15 px.
+
     const titleFs = await player
       .locator(".track-title")
       .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
     expect(titleFs).toBeGreaterThan(t.titleMin);
 
-    // Transport grows per tier on one shared baseline.
+
     const metrics = await player.locator(".art-transport").evaluate((el) => {
       const btns = Array.from(el.querySelectorAll("button")).map((b) => {
         const r = b.getBoundingClientRect();
@@ -109,7 +109,7 @@ for (const t of TIERS) {
     const centers = metrics.btns.map((b) => b.centerY);
     expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
 
-    // No horizontal spill anywhere in the full player stack.
+
     for (const sel of [
       'section[data-pane="player"] .player-full',
       'section[data-pane="player"] .pane-body',
@@ -122,8 +122,8 @@ for (const t of TIERS) {
       expect(m.scrollW, `${sel} horizontal`).toBeLessThanOrEqual(m.clientW + 1);
     }
 
-    // Everything stays reachable: scroll the volume row into view and
-    // prove the slider and progress bar are live, not clipped away.
+
+
     await player.locator(".volume-row .vol").scrollIntoViewIfNeeded();
     await expect(player.locator(".volume-row .vol")).toBeVisible();
     await expect(player.locator(".times").first()).toBeVisible();

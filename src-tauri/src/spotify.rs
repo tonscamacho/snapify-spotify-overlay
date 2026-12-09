@@ -84,13 +84,6 @@ fn cooldown_state() -> &'static tokio::sync::Mutex<Cooldown> {
     })
 }
 
-/// Split read/write gates (Track B): player/queue/library reads take the
-/// read permit while transport writes take the write permit, so a slow
-/// library page never parks a play/pause/next/previous press behind it
-/// (and a slow write never stalls a poll). Token refresh and the 429
-/// cooldown still serialize through shared state in `call_inner`, so this
-/// only removes head-of-line blocking, never coherence. No command
-/// signature changes: the two-side `invoke` contract is untouched.
 fn spotify_read_gate() -> &'static tokio::sync::Semaphore {
     static READ_GATE: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
     READ_GATE.get_or_init(|| tokio::sync::Semaphore::new(1))
@@ -126,12 +119,6 @@ fn inflight_key(method: &Method, path: &str, query: &[(&str, &str)]) -> String {
     key
 }
 
-/// Typed numeric parse of the `Retry-After` header. Returns the raw
-/// seconds when the header is a plain integer, otherwise None. The
-/// cooldown fallback policy lives in [`parse_retry_after`]; this helper is
-/// the typed value surfaced through `request_log_recent` and the
-/// `rate-limited` / `quota-exceeded` error strings so the frontend can
-/// route on a number instead of string-matching.
 fn retry_after_secs(raw: Option<&str>) -> Option<u64> {
     raw.and_then(|s| s.trim().parse::<u64>().ok())
 }
@@ -214,8 +201,6 @@ fn response_cache(
 }
 
 fn cache_ttl(path: &str) -> Option<Duration> {
-    // Recently-played is a stable shelf, not live transport state: cache it
-    // 60 s even though it lives under the uncached /me/player prefix.
     if path.starts_with("/me/player/recently-played") {
         return Some(Duration::from_secs(60));
     }
@@ -228,8 +213,6 @@ fn cache_ttl(path: &str) -> Option<Duration> {
     if path == "/me" {
         return Some(Duration::from_secs(60));
     }
-    // Top tracks/artists change slowly; keep them 60 s while the rest of
-    // the library shelves stay at 30 s.
     if path.starts_with("/me/top") {
         return Some(Duration::from_secs(60));
     }
@@ -283,8 +266,6 @@ async fn call(
                     }
                 }
             };
-            // Race-free wait: register interest before re-checking the
-            // result, so a notify between check and sleep cannot strand us.
             let notified = shared.notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
@@ -459,9 +440,6 @@ async fn send(
     if let Some(b) = body {
         req = req.json(&b);
     } else {
-        // Spotify rejects bodiless PUT/POST/DELETE without an explicit
-        // length as 411. reqwest omits Content-Length for an empty body,
-        // so set it explicitly.
         req = req.header(reqwest::header::CONTENT_LENGTH, "0").body("");
     }
     req.send().await.map_err(|e| e.to_string())
@@ -501,7 +479,6 @@ fn trim_snippet(body: &str) -> String {
 }
 
 fn missing_scope(body: &str) -> Option<String> {
-    // Spotify: {"error":{"status":403,"message":"Insufficient client scope: user-top-read"}}
     let marker = "Insufficient client scope:";
     let at = body.find(marker)?;
     body[at + marker.len()..]
@@ -519,8 +496,6 @@ fn decide(
     body: &str,
 ) -> Result<serde_json::Value, String> {
     if status == StatusCode::TOO_MANY_REQUESTS {
-        // Quota is shared per developer account and distinct from rate
-        // limits. QUOTA_EXCEEDED backs off longer and never spins hot.
         if body.contains("QUOTA_EXCEEDED") || body.contains("quota") {
             return Err(format!(
                 "quota-exceeded: developer quota hit, back off and retry after {}s. Detail reads run on demand only.",
@@ -558,11 +533,6 @@ fn decide(
         Ok(v) => Ok(v),
         Err(_) => {
             if *method != Method::GET && status.is_success() {
-                // Commands are fire-and-forget: Spotify answers 2xx with an
-                // empty body, so on success an out-of-contract body still
-                // means the press worked. Queries stay strict so corrupt
-                // player/queue payloads keep erroring instead of wiping
-                // on-screen state to empty.
                 return Ok(serde_json::json!({ "empty": true }));
             }
             Err(format!(
@@ -781,10 +751,6 @@ async fn paged(
 
 #[tauri::command]
 pub async fn get_me(app: AppHandle) -> Result<serde_json::Value, String> {
-    // Self only. Do not rely on stale fields removed in Feb 2026:
-    // popularity, followers, available_markets, label, publisher,
-    // linked_from, country, product. Frontend uses id/display_name/images only.
-    // Bulk `?ids=` is never called; callers loop singly with quota backoff.
     call(&app, Method::GET, "/me", &[], None).await
 }
 
@@ -859,9 +825,6 @@ pub async fn get_my_following(
     limit: i64,
     after: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    // Feb 2026: Get Followed Artists only supports type=artist. Other kinds
-    // follow via PUT /me/library, so force artist here instead of sending
-    // an invalid type that Spotify rejects.
     let _ = kind;
     let ls = limit.clamp(1, 50).to_string();
     let mut q = vec![("type", "artist"), ("limit", ls.as_str())];
@@ -892,8 +855,6 @@ pub async fn library_contains(
     app: AppHandle,
     uris: Vec<String>,
 ) -> Result<serde_json::Value, String> {
-    // Feb 2026 generic check: GET /me/library/contains?uris=... (max 40).
-    // Replaces the removed per-type /me/{tracks,albums,...}/contains?ids=.
     let joined = library_uris_arg(&uris)?;
     let q = [("uris", joined.as_str())];
     match call(&app, Method::GET, "/me/library/contains", &q, None).await {
@@ -920,9 +881,6 @@ pub async fn library_contains(
 
 #[tauri::command]
 pub async fn library_save(app: AppHandle, uris: Vec<String>) -> Result<serde_json::Value, String> {
-    // Feb 2026 generic save: PUT /me/library?uris=... Accepts track, album,
-    // episode, show, audiobook, artist, user, and playlist URIs in one call.
-    // Never save liked content locally; the server is the source of truth.
     let joined = library_uris_arg(&uris)?;
     let q = [("uris", joined.as_str())];
     call(&app, Method::PUT, "/me/library", &q, None).await
@@ -933,7 +891,6 @@ pub async fn library_remove(
     app: AppHandle,
     uris: Vec<String>,
 ) -> Result<serde_json::Value, String> {
-    // Feb 2026 generic remove: DELETE /me/library?uris=...
     let joined = library_uris_arg(&uris)?;
     let q = [("uris", joined.as_str())];
     call(&app, Method::DELETE, "/me/library", &q, None).await
@@ -941,8 +898,6 @@ pub async fn library_remove(
 
 #[tauri::command]
 pub async fn follow_put(app: AppHandle, uris: Vec<String>) -> Result<serde_json::Value, String> {
-    // Feb 2026: follow/unfollow ride the generic library endpoints.
-    // Artist, user, and playlist follows all save via PUT /me/library.
     let joined = library_uris_arg(&uris)?;
     let q = [("uris", joined.as_str())];
     call(&app, Method::PUT, "/me/library", &q, None).await
@@ -969,9 +924,6 @@ pub async fn get_followed_artists(
     call(&app, Method::GET, "/me/following", &q, None).await
 }
 
-/// Allowlist for `GET /me/top/{kind}?time_range=`. Unknown, empty, or
-/// missing values fall back to `medium_term` so a bad shelf filter can
-/// never produce an uncached or unkeyed upstream call.
 fn normalize_time_range(raw: Option<&str>) -> &'static str {
     match raw.map(str::trim) {
         Some("short_term") => "short_term",
@@ -980,9 +932,6 @@ fn normalize_time_range(raw: Option<&str>) -> &'static str {
     }
 }
 
-/// Cursor for `GET /me/player/recently-played?before=`. Spotify takes epoch
-/// millis; anything that is not all ASCII digits (empty, negative, ISO
-/// dates, junk) maps to None so the param is omitted entirely.
 fn normalize_before(raw: Option<&str>) -> Option<&str> {
     match raw.map(str::trim) {
         Some(s) if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) => Some(s),
@@ -1033,12 +982,6 @@ pub async fn get_playlist(app: AppHandle, playlist_id: String) -> Result<serde_j
     .await
 }
 
-/// Playlist track reads, newest endpoint first. `/items` is the documented
-/// read path and serves owned/collaborator playlists on apps of any age;
-/// `/tracks` is the legacy path that still serves grandfathered apps.
-/// Spotify answers 403 on both for other people's playlists (owner-only
-/// reads since Feb 2026), so callers must treat terminal 403 as a wall,
-/// not a scope problem.
 fn playlist_items_primary(playlist_id: &str) -> String {
     format!("/playlists/{playlist_id}/items")
 }
@@ -1047,47 +990,10 @@ fn playlist_items_fallback(playlist_id: &str) -> String {
     format!("/playlists/{playlist_id}/tracks")
 }
 
-/// Follow-up read only when the refusal looks like an endpoint/ownership
-/// wall. Auth (401), throttling (429), and server errors surface at once
-/// instead of spending quota on a second call.
 fn playlist_items_should_retry(err: &str) -> bool {
     err.contains("403")
 }
 
-/// Friend/public playlist alternate source: the public Spotify embed page.
-///
-/// GO-gate (PR2-G, user-authorized 2026-09-27): third source attempted only
-/// after BOTH official reads 403 (`/items`, then legacy `/tracks`). The
-/// embed page server-renders up to 50 tracks in
-/// `__NEXT_DATA__ → props.pageProps.state.data.entity.trackList`
-/// (prototype 2026-09-27; raw capture retained outside the repo).
-///
-/// Rails (each has a unit test in the `tests` module below):
-/// - Kill-switch: [`embed_fallback_enabled`] — env `SNAPIFY_EMBED_FALLBACK`,
-///   default ON; `"0"`/`"false"`/`"off"`/`"no"` disables. One-line OFF
-///   restores the exact old wall (no embed fetch, no shape change).
-/// - Rate-limit: defensive client-side throttle ([`EMBED_MIN_INTERVAL`])
-///   between embed fetches; single-shot, never retried, never on 401/429.
-/// - 50-track cap: hard cap ([`EMBED_TRACK_CAP`]) with an explicit
-///   `truncated: true` in the payload; no pagination illusion.
-/// - Cache: separate `embed:`-namespaced entries with their own TTL
-///   ([`EMBED_CACHE_TTL`]); embed rows NEVER share keys with official-API
-///   entries, so neither direction can poison the other.
-/// - Retry only-on-403: [`embed_retry_gate`] admits the attempt only when
-///   both official errors are 403s. 401/429/5xx surface at once.
-/// - Shape: [`embed_items_payload`] returns the existing `{items, total}`
-///   contract (`parsePlaylistItems` untouched); the extra `truncated` bool
-///   is additive metadata the UI reads for its cap note.
-/// - Fallback: [`try_embed_fallback`] returns `None` on ANY failure (flag
-///   off, bad id, network error, timeout, parse fail, shape drift, empty
-///   list) and the caller returns the original 403, so the existing wall +
-///   Play + Retry + Open-in-Spotify is preserved.
-/// - Privacy: the embed fetch sends NO bearer token (public page, browser
-///   UA); the Spotify access token never leaves api.spotify.com.
-/// - Personalized mixes (Sad/Chill etc.): same path; their embed pages
-///   demand personalization, so fetch/parse fails → wall, never a panic or
-///   a spinner-forever (all untrusted parsing is panic-free and the fetch
-///   is bounded by [`EMBED_TIMEOUT`]).
 const EMBED_TRACK_CAP: usize = 50;
 const EMBED_CACHE_TTL: Duration = Duration::from_secs(300);
 const EMBED_MIN_INTERVAL: Duration = Duration::from_millis(1500);
@@ -1104,27 +1010,18 @@ fn embed_flag_from_env(raw: Option<&str>) -> bool {
     }
 }
 
-/// Kill-switch: `SNAPIFY_EMBED_FALLBACK=0` (or false/off/no) disables the
-/// alternate source and restores the exact old wall. Default ON.
 fn embed_fallback_enabled() -> bool {
     embed_flag_from_env(std::env::var("SNAPIFY_EMBED_FALLBACK").ok().as_deref())
 }
 
-/// Separate cache namespace: embed entries live under `embed:` keys so they
-/// can never overwrite (or be read as) official-API entries.
 fn embed_cache_key(playlist_id: &str) -> String {
     format!("embed:/playlists/{playlist_id}/items")
 }
 
-/// Guard the embed URL against path injection. Real playlist ids are
-/// base62; anything else skips the alternate source and keeps the wall.
 fn embed_playlist_id_valid(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-/// Admits the third source only after a double-403 (both official reads
-/// refused). 401/429/5xx on either leg keep surfacing at once — the retry
-/// discipline stays only-on-403, and the flag gates everything.
 fn embed_double_403(primary_err: &str, fallback_err: &str) -> bool {
     playlist_items_should_retry(primary_err) && playlist_items_should_retry(fallback_err)
 }
@@ -1133,8 +1030,6 @@ fn embed_retry_gate(primary_err: &str, fallback_err: &str) -> bool {
     embed_fallback_enabled() && embed_double_403(primary_err, fallback_err)
 }
 
-/// Pure throttle math: how long to wait before the next embed fetch given
-/// the last one. The async wrapper below sleeps this duration.
 fn embed_wait_for(
     last: Option<tokio::time::Instant>,
     now: tokio::time::Instant,
@@ -1158,9 +1053,6 @@ fn embed_last_fetch() -> &'static tokio::sync::Mutex<Option<tokio::time::Instant
     LAST.get_or_init(|| tokio::sync::Mutex::new(None))
 }
 
-/// Defensive throttle: at most one embed fetch per [`EMBED_MIN_INTERVAL`].
-/// Burst paging (two offsets at once) serializes here instead of hammering
-/// the undocumented page.
 async fn enforce_embed_throttle() {
     let wait = {
         let last = embed_last_fetch().lock().await;
@@ -1192,10 +1084,6 @@ impl std::fmt::Display for EmbedParseError {
     }
 }
 
-/// Defensive `__NEXT_DATA__.entity.trackList` parse. Missing block, bad
-/// JSON, moved fields, or zero usable tracks are all `Err` (→ wall), never
-/// a panic and never partial rows. Entries without a track URI are skipped;
-/// the list is hard-capped at [`EMBED_TRACK_CAP`] with a truncation flag.
 fn parse_embed_track_list(html: &str) -> Result<(Vec<EmbedTrack>, bool), EmbedParseError> {
     const OPEN: &str = "<script id=\"__NEXT_DATA__\" type=\"application/json\">";
     const CLOSE: &str = "</script>";
@@ -1254,9 +1142,6 @@ fn parse_embed_track_list(html: &str) -> Result<(Vec<EmbedTrack>, bool), EmbedPa
     Ok((tracks, truncated))
 }
 
-/// Existing `{items, total}` contract in the official `/items` wrapper
-/// shape (`{"track": {...}}`), so `parsePlaylistItems` is untouched. The
-/// additive `truncated` bool drives the UI's 50-track note.
 fn embed_items_payload(tracks: &[EmbedTrack], truncated: bool) -> serde_json::Value {
     let items: Vec<serde_json::Value> = tracks
         .iter()
@@ -1287,8 +1172,6 @@ fn embed_page(
         .collect()
 }
 
-/// Serve one page out of a full (≤50) embed payload. `total` stays the full
-/// length so the paged list exhausts honestly instead of looping.
 fn serve_embed_page(
     full: &serde_json::Value,
     offset: usize,
@@ -1339,8 +1222,6 @@ async fn embed_cache_put(key: String, body: serde_json::Value) {
     );
 }
 
-/// Public-page fetch: NO bearer token, browser UA (the page 403s/empties
-/// bot UAs). Bounded by [`EMBED_TIMEOUT`]; any failure is `Err` → wall.
 async fn fetch_embed_html(playlist_id: &str) -> Result<String, String> {
     let url = format!("https://open.spotify.com/embed/playlist/{playlist_id}");
     let res = tokio::time::timeout(
@@ -1533,7 +1414,6 @@ pub async fn get_artist_albums(
 
 #[tauri::command]
 pub async fn get_album(app: AppHandle, album_id: String) -> Result<serde_json::Value, String> {
-    // Always fetch explicit and URI types for badges and ±15s layouts.
     call(&app, Method::GET, &format!("/albums/{album_id}"), &[], None).await
 }
 
@@ -1621,8 +1501,6 @@ pub async fn search(
     limit: i64,
     offset: i64,
 ) -> Result<serde_json::Value, String> {
-    // Search capped: limit max 10, default 5, paginate by offset.
-    // Shelves cap at 20 items downstream. Cache briefly, refresh on view.
     let q = query.trim().to_string();
     if q.is_empty() {
         return Ok(serde_json::json!({ "empty": true }));
@@ -1674,7 +1552,6 @@ mod tests {
 
     #[test]
     fn library_uris_join_and_validate() {
-        // Feb 2026 generic library endpoints take comma-joined Spotify URIs.
         let joined = library_uris_arg(&[
             "spotify:track:abc".to_string(),
             "spotify:album:def".to_string(),
@@ -1688,9 +1565,6 @@ mod tests {
 
     #[test]
     fn playlist_track_reads_prefer_items_then_tracks() {
-        // `/items` is the documented read path; `/tracks` is the legacy
-        // fallback for grandfathered apps. Both 403 other people's
-        // playlists, so the order only decides which wall is hit first.
         assert_eq!(playlist_items_primary("abc"), "/playlists/abc/items");
         assert_eq!(playlist_items_fallback("abc"), "/playlists/abc/tracks");
     }
@@ -1707,8 +1581,6 @@ mod tests {
 
     #[test]
     fn serde_mechanism_matches_user_screenshot() {
-        // Proves the pre-fix toast text came from this path: a non-JSON
-        // 2xx body surfaces the raw serde error verbatim.
         let raw: Result<serde_json::Value, _> =
             serde_json::from_str("<html><body>gateway</body></html>");
         assert_eq!(
@@ -1719,8 +1591,6 @@ mod tests {
 
     #[test]
     fn command_success_with_opaque_body_stays_quiet() {
-        // The screenshot toast: a transport press answers 200 with a
-        // non-JSON body. Commands must treat any 2xx as worked.
         assert_eq!(
             decide(&Method::PUT, StatusCode::OK, None, "QH5I6kkdObcuRF50pH4EJULmB0").unwrap(),
             serde_json::json!({"empty": true})
@@ -1733,8 +1603,6 @@ mod tests {
 
     #[test]
     fn query_success_with_opaque_body_still_errors() {
-        // Queries stay strict: a corrupt player/queue payload must error,
-        // never silently wipe on-screen state to empty.
         let err = decide(&Method::GET, StatusCode::OK, None, "QH5I6kkdObcuRF50pH4EJULmB0")
             .unwrap_err();
         assert!(err.contains("not JSON"), "unfriendly: {err}");
@@ -1742,15 +1610,12 @@ mod tests {
 
     #[test]
     fn command_failure_still_errors() {
-        // Non-2xx stays an error for commands too.
         let err = decide(&Method::PUT, StatusCode::FORBIDDEN, None, "nope").unwrap_err();
         assert!(err.contains("403"), "status lost: {err}");
     }
 
     #[test]
     fn probe_valid_json_still_parses() {
-        // Rules out C2 (valid-JSON mishandling): a JSON body on 200
-        // must keep parsing, before and after the fix.
         let v = decide(&Method::GET, StatusCode::OK, None, r#"{"snapshot_id":"abc"}"#).unwrap();
         assert_eq!(v, serde_json::json!({"snapshot_id": "abc"}));
     }
@@ -1864,7 +1729,6 @@ mod tests {
 
     #[test]
     fn top_and_recently_played_cache_sixty_seconds() {
-        // PR3: top + recently-played extend to 60 s; live player + search stay uncached.
         assert_eq!(
             cache_ttl("/me/top/tracks"),
             Some(std::time::Duration::from_secs(60))
@@ -1903,7 +1767,6 @@ mod tests {
         assert_eq!(normalize_time_range(Some("medium_term")), "medium_term");
         assert_eq!(normalize_time_range(Some("short_term")), "short_term");
         assert_eq!(normalize_time_range(Some("long_term")), "long_term");
-        // Allowlist miss, empty, and whitespace all fall back, never forward.
         assert_eq!(normalize_time_range(Some("all_time")), "medium_term");
         assert_eq!(normalize_time_range(Some("")), "medium_term");
         assert_eq!(normalize_time_range(Some("  ")), "medium_term");
@@ -1916,7 +1779,6 @@ mod tests {
         assert_eq!(normalize_before(None), None);
         assert_eq!(normalize_before(Some("1700000000000")), Some("1700000000000"));
         assert_eq!(normalize_before(Some(" 1700000000000 ")), Some("1700000000000"));
-        // Non-millis cursors are dropped so the param is omitted entirely.
         assert_eq!(normalize_before(Some("")), None);
         assert_eq!(normalize_before(Some("   ")), None);
         assert_eq!(normalize_before(Some("-5")), None);
@@ -1928,8 +1790,6 @@ mod tests {
 
     #[test]
     fn top_and_recent_ranges_never_share_cache_or_inflight_keys() {
-        // Same path with a different time_range/before must key apart, or
-        // one shelf filter would poison the other for 60 s.
         let short = inflight_key(
             &Method::GET,
             "/me/top/tracks",
@@ -1962,9 +1822,6 @@ mod tests {
         );
     }
 
-    // Friend/public embed fallback (GO-gate PR2-G): kill-switch, retry gate,
-    // parser, payload shape, paging, cache separation, throttle math. Every
-    // failure maps to the existing wall (Err/None), never partial rows.
 
     fn embed_doc(track_entries: &str) -> String {
         format!(
@@ -1992,8 +1849,6 @@ mod tests {
 
     #[test]
     fn embed_kill_switch_env_round_trip() {
-        // Single env-touching test in this binary; no other test reads this
-        // var, so no cross-test race. Restores the pre-test state after.
         let prev = std::env::var("SNAPIFY_EMBED_FALLBACK").ok();
         std::env::set_var("SNAPIFY_EMBED_FALLBACK", "0");
         assert!(!embed_retry_gate("403 a", "403 b"));
@@ -2007,15 +1862,11 @@ mod tests {
     #[test]
     fn embed_retry_gate_admits_only_double_403() {
         assert!(embed_double_403("spotify 403 Forbidden: x", "spotify 403 Forbidden: y"));
-        // 401/429/5xx on either leg stay terminal: never a second call, let
-        // alone a third source.
         assert!(!embed_double_403("unauthorized: token rejected", "spotify 403 Forbidden: y"));
         assert!(!embed_double_403("spotify 403 Forbidden: x", "rate-limited: retry after 7s"));
         assert!(!embed_double_403("rate-limited: retry after 7s", "quota-exceeded: back off"));
         assert!(!embed_double_403("spotify 502 Bad Gateway: boom", "spotify 502 Bad Gateway: boom"));
         assert!(!embed_double_403("", ""));
-        // The composed gate inherits the same discipline (flag defaults ON
-        // when the env var is unset, proven by the test above).
         assert!(!embed_retry_gate("unauthorized: token rejected", "spotify 403 Forbidden: y"));
         assert!(!embed_retry_gate("spotify 403 Forbidden: x", "rate-limited: retry after 7s"));
     }
@@ -2042,8 +1893,6 @@ mod tests {
     #[test]
     fn embed_cache_ttl_is_separate_from_official() {
         assert_eq!(EMBED_CACHE_TTL, std::time::Duration::from_secs(300));
-        // Official playlist reads stay at 30 s; the embed namespace never
-        // borrows or overwrites that entry.
         assert_eq!(
             cache_ttl("/playlists/abc123/items"),
             Some(std::time::Duration::from_secs(30))
@@ -2086,7 +1935,6 @@ mod tests {
             Err(EmbedParseError::MissingData)
         ));
         assert!(matches!(parse_embed_track_list(""), Err(EmbedParseError::MissingData)));
-        // Unclosed script block: never slice into garbage.
         assert!(matches!(
             parse_embed_track_list("<script id=\"__NEXT_DATA__\" type=\"application/json\">{\"a\":1}"),
             Err(EmbedParseError::MissingData)
@@ -2124,8 +1972,6 @@ mod tests {
 
     #[test]
     fn embed_parser_skips_unusable_entries_and_never_partials() {
-        // Episode URIs, missing URIs, and non-objects are skipped; the one
-        // good row still parses (mixed degradation, never invented rows).
         let html = embed_doc(
             "{\"uri\":\"spotify:episode:abc\",\"title\":\"Ep\",\"subtitle\":\"Show\"},{\"title\":\"NoUri\"},42,{\"uri\":\"spotify:track:0000000000000000000007\",\"subtitle\":\"Solo\"}",
         );
@@ -2134,8 +1980,6 @@ mod tests {
         assert_eq!(tracks.len(), 1);
         assert_eq!(tracks[0].name, "Unknown");
         assert_eq!(tracks[0].artists, "Solo");
-        // All-unusable (personalized mixes behave this way) is a wall, never
-        // an empty success that would clear the UI to "no tracks".
         let bad = embed_doc(
             "{\"uri\":\"spotify:episode:abc\",\"title\":\"Ep\"},{\"title\":\"NoUri\"}",
         );
@@ -2148,7 +1992,6 @@ mod tests {
             parse_embed_track_list(&empty),
             Err(EmbedParseError::MissingData)
         ));
-        // Negative durations clamp to zero instead of leaking.
         let neg = embed_doc(
             "{\"uri\":\"spotify:track:0000000000000000000009\",\"title\":\"N\",\"subtitle\":\"A\",\"duration\":-5}",
         );
@@ -2173,8 +2016,6 @@ mod tests {
         let html = embed_doc(&format!("{},{}", embed_entry(1), embed_entry(2)));
         let (tracks, truncated) = parse_embed_track_list(&html).unwrap();
         let payload = embed_items_payload(&tracks, truncated);
-        // parsePlaylistItems is untouched: the wrapper shape it already
-        // reads ({"track": {...}}) is exactly what we emit.
         let items = payload.get("items").and_then(|v| v.as_array()).unwrap();
         assert_eq!(items.len(), 2);
         assert_eq!(payload.get("total").and_then(|v| v.as_u64()), Some(2));
@@ -2195,7 +2036,6 @@ mod tests {
         let page = serve_embed_page(&full, 1, 2);
         let items = page.get("items").and_then(|v| v.as_array()).unwrap();
         assert_eq!(items.len(), 2);
-        // Total stays the full length so the paged list exhausts honestly.
         assert_eq!(page.get("total").and_then(|v| v.as_u64()), Some(3));
         assert_eq!(page.get("truncated").and_then(|v| v.as_bool()), Some(false));
         let past_end = serve_embed_page(&full, 9, 50);

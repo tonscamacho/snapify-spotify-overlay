@@ -25,7 +25,7 @@ const FRIEND_TRACKS = [
   },
 ];
 
-/** Metadata-only detail: no tracks/items node, so parsePlaylistDetail flags it walled. */
+
 function walledDetail() {
   return {
     id: "pl-verify-1",
@@ -43,7 +43,7 @@ function itemsOf(tracks: typeof FRIEND_TRACKS) {
 async function bootFriendPlaylist(page: Page, fixtures?: Partial<VerifyFixtures>) {
   const seed = buildFixtures();
   await stubTauri(page, {
-    // Edit mode is seeded: the pane chips live in the edit-only dock.
+
     edit: true,
     fixtures: {
       queue: {
@@ -73,14 +73,14 @@ test("walled 403 falls back to tracks on retry with Play intact", async ({ page 
     playlistDetail: walledDetail(),
     playlistItems: itemsOf(FRIEND_TRACKS),
   });
-  // Register before the detail fetch fires so the first items call 403s.
+
   await failNext(page, "get_playlist_items", WALL_403, 1);
   const browse = await openFriendPlaylistDetail(page);
 
   const rows = browse.locator("ol.queue li.q");
   const wall = browse.getByText("Tracks unavailable");
-  // Flag OFF shows the wall first and Retry recovers; a flag-ON alternate
-  // source would render the rows directly. Accept either order.
+
+
   await expect
     .poll(
       async () => ((await rows.count()) > 0 ? "tracks" : (await wall.count()) > 0 ? "wall" : "pending"),
@@ -108,27 +108,27 @@ test("persistent 403 keeps the honest wall with Play intact", async ({ page }) =
     playlistDetail: walledDetail(),
     playlistItems: itemsOf(FRIEND_TRACKS),
   });
-  // Every items call fails, including manual retries.
+
   await failNext(page, "get_playlist_items", WALL_403, 99);
   const browse = await openFriendPlaylistDetail(page);
 
   await expect(browse.getByText("Tracks unavailable")).toBeVisible({ timeout: 10000 });
   await expect(browse).toContainText(`owner: ${FRIEND_OWNER}`);
-  // Header Play plus the wall's own Play: both stay available.
+
   const plays = browse.getByRole("button", { name: "Play", exact: true });
   await expect(plays).toHaveCount(2);
   await expect(browse.getByRole("button", { name: "Open in Spotify" })).toBeVisible();
   await expect(browse.locator("ol.queue li.q")).toHaveCount(0);
 
-  // Play still works from the wall: the context URI plays even though the
-  // track list is owner-only.
+
+
   await plays.first().click();
   await expect
     .poll(async () => (await commandsNamed(page, "play_context")).length, { timeout: 10000 })
     .toBeGreaterThan(0);
 
-  // The alternate source is also unavailable in this mock, so Retry keeps
-  // the wall instead of inventing tracks.
+
+
   await browse.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(browse.getByText("Tracks unavailable")).toBeVisible({ timeout: 10000 });
   await expect(browse.locator("ol.queue li.q")).toHaveCount(0);

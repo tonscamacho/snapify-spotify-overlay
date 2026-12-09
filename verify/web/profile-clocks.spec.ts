@@ -1,8 +1,8 @@
-// Listening clocks + stream-weighted genres: two 24-wedge radial coxcombs
-// (streams, minutes streamed) with per-wedge hover/focus tooltips, and a
-// genre strip that follows the slice's most-streamed artists instead of the
-// raw top-10 count. Wedges paint token colors only, so every theme x surface
-// holds without extra work.
+
+
+
+
+
 import { test, expect, type Page } from "@playwright/test";
 import { stubTauri, mockHistoryFile, seedStorage } from "./tauri-mock";
 import { PROFILE_ME_NAME } from "./fixtures";
@@ -36,11 +36,7 @@ async function bootThemed(page: Page, theme: string, surface: string) {
   return profile;
 }
 
-/** Real-hover a wedge at its geometric midpoint. A thin (zero-value)
- *  wedge's bounding-box center can fall off the sliver, so hovering the
- *  box center is unreliable; the mid-angle point at mid-radius is always
- *  on the fill. The chart is centered in the pane scroller first so
- *  resize handles and sticky subheads never cover the point. */
+
 async function hoverWedge(
   page: Page,
   profile: ReturnType<Page["locator"]>,
@@ -57,8 +53,8 @@ async function hoverWedge(
     const rect = svg.getBoundingClientRect();
     const h = Number(path.getAttribute("data-hour") ?? "0");
     const mid = ((-90 + (h + 0.5) * 15) * Math.PI) / 180;
-    // Every wedge spans radially from the R_IN hole (30) outward, so the
-    // baseline mid-ring (31) is always on the fill, however thin.
+
+
     const rr = 31;
     const scale = rect.width / 200;
     return {
@@ -76,14 +72,14 @@ test("coxcombs paint 24 wedges each with captions and slice totals", async ({ pa
   const minutes = profile.locator('[data-clock="minutes"]');
   await expect(streams.locator("[data-hour]")).toHaveCount(24);
   await expect(minutes.locator("[data-hour]")).toHaveCount(24);
-  // One tick spoke per hour per chart.
+
   expect(await streams.locator(".cox-spoke").count()).toBe(24);
   expect(await minutes.locator(".cox-spoke").count()).toBe(24);
   await expect(profile.getByText("streams", { exact: true })).toBeVisible();
   await expect(profile.getByText("minutes streamed", { exact: true })).toBeVisible();
 
-  // The default 4W slice holds 4 streams; the minutes chart totals the
-  // same slice in whole minutes (200+180+210+240s -> 14).
+
+
   await expect(streams.locator("svg")).toHaveAttribute(
     "aria-label",
     /streams listening clock: 4 streams/,
@@ -93,7 +89,7 @@ test("coxcombs paint 24 wedges each with captions and slice totals", async ({ pa
     /minutes streamed listening clock: 14 minutes/,
   );
 
-  // Wedges size by value/max: the busiest hour extends past an idle one.
+
   const radii = await streams.locator("[data-hour]").evaluateAll((els) =>
     els.map((el) => {
       const d = (el as SVGPathElement).getAttribute("d") ?? "";
@@ -112,7 +108,7 @@ test("wedge hover and keyboard focus surface the hour tooltip", async ({ page })
   await expect(tip).toHaveAttribute("role", "tooltip");
   await expect(tip).toContainText(/19:00 - 20:00: [\d,]+ streams?/);
 
-  // Keyboard: focusing a wedge shows the same copy, blurring hides it.
+
   await streams.locator('[data-hour="9"]').focus();
   await expect(tip).toContainText(/09:00 - 10:00: [\d,]+ streams?/);
   await streams.locator('[data-hour="9"]').blur();
@@ -123,8 +119,8 @@ test("imported history reweighs the genre strip toward what was heard", async ({
   const profile = await bootProfile(page);
   await expect(profile.getByText("indie · 1").first()).toBeVisible();
 
-  // Five imported spins for Short Band Three (short-term genres indie+pop):
-  // indie climbs to 6, pop to 5, ahead of the one-off recents.
+
+
   const now = Date.now();
   const rows = Array.from({ length: 5 }, (_, i) => ({
     ts: new Date(now - (i + 1) * 86400000).toISOString(),
@@ -141,7 +137,7 @@ test("imported history reweighs the genre strip toward what was heard", async ({
 
   await expect(profile.getByText("indie · 6").first()).toBeVisible();
   await expect(profile.getByText("pop · 5").first()).toBeVisible();
-  // The Top genre tile follows the same weights.
+
   await expect(profile.getByText("indie", { exact: true }).first()).toBeVisible();
 });
 
@@ -155,7 +151,7 @@ test("empty tops and empty streams keep the honest genre empty state", async ({ 
   });
   await expect(profile.getByText("Top genres", { exact: true })).toBeVisible();
   await expect(profile.getByText("No genres yet.", { exact: true })).toBeVisible();
-  // The clocks still paint their full 24-wedge shape with zero totals.
+
   await expect(profile.locator('[data-clock="streams"] [data-hour]')).toHaveCount(24);
   await expect(profile.locator('[data-clock="minutes"] [data-hour]')).toHaveCount(24);
 });
@@ -170,7 +166,7 @@ test("clocks resolve token colors across dark and light glass", async ({ page })
     expect(fill).toMatch(/rgb/);
     expect(fill).not.toContain("rgba(0, 0, 0, 0)");
 
-    // The tooltip keeps the halo treatment (clipped, stroked) in glass.
+
     const tip = streams.locator(".cox-tip");
     await expect(tip).toBeVisible();
     await expect

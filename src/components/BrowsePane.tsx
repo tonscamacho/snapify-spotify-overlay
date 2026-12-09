@@ -40,8 +40,6 @@ import SpotifyMark from "./SpotifyMark";
 
 type LibTab = "playlists" | "albums" | "tracks" | "artists" | "shows" | "episodes" | "audiobooks";
 
-/** The seven library sections. Buttons render wide; the select below
- *  renders under a 380 px container (same values, tablist kept wide). */
 const LIB_TABS: readonly LibTab[] = [
   "playlists",
   "albums",
@@ -67,10 +65,6 @@ interface Props {
   onError: (m: string) => void;
 }
 
-/** Play needs at least one known track, except a walled playlist keeps its
- *  Play button: Spotify still plays the context URI even when the track
- *  list is owner-only, so hiding it would remove the one action that works.
- *  An empty owned playlist still hides Play instead of failing on press. */
 function playableDetail(d: DetailData): boolean {
   if (d.kind === "playlist") return d.uri.length > 0 && (d.tracksTotal > 0 || d.walled);
   if (d.kind === "album") return d.tracks.length > 0;
@@ -96,8 +90,6 @@ function Row({
   onPlay?: () => void;
   onQueue?: () => void;
 }) {
-  // Shelves are full-row Spotify-only, max 20 items, Spotify mark per row,
-  // no mixed-service rows, link at row end into the Spotify app.
   const fullTitle = title;
   return (
     <li className="q browse-row">
@@ -147,8 +139,6 @@ function TrackRow({
   index?: number;
   onPlay?: () => void;
   onQueue?: () => void;
-  /** Open the track/episode detail (Save + show notes). Absent keeps the
-   *  plain label for lists where detail adds nothing. */
   onOpen?: () => void;
 }) {
   const label = (
@@ -230,8 +220,6 @@ function MoreSentinel({
   );
 }
 
-/** Detail entry for a playable uri, so track/episode rows can open their
- *  Save + show-notes detail instead of dead-ending. Null for junk. */
 function entryForUri(uri: string, name?: string): BrowseEntry | null {
   const parts = uri.split(":");
   if (parts.length !== 3 || parts[0] !== "spotify" || !parts[2]) return null;
@@ -251,11 +239,6 @@ function entryForUri(uri: string, name?: string): BrowseEntry | null {
   return null;
 }
 
-/** Unified pane-state banner (PR8). One component for the loading,
- *  queued-write, throttled, and capped states across panes — same
- *  `throttled-note` / `skel` visuals and copy as the old per-pane notes,
- *  no new visual language. PlayerPane and VisualizerPane import this;
- *  QueuePane keeps its own inline notes (out of slice bounds). */
 export type PaneBannerTone = "loading" | "queued" | "throttled" | "capped";
 
 export function PaneStateBanner({
@@ -267,9 +250,7 @@ export function PaneStateBanner({
   contextLabel,
 }: {
   tone: PaneBannerTone;
-  /** Raw throttle message; only inspected for the quota-vs-rate copy. */
   message?: string;
-  /** Parked write count for the queued copy. */
   count?: number;
   onRetry?: () => void;
   skeletonN?: number;
@@ -309,8 +290,6 @@ export function PaneStateBanner({
   );
 }
 
-/** Recent searches: local only, never leaves the machine. Capped at 8,
- *  most recent first, deduped. */
 const SEARCH_RECENTS_KEY = "snapify-search-recents";
 const SEARCH_RECENTS_MAX = 8;
 
@@ -329,8 +308,6 @@ function emptyResults(): SearchResults {
   return { tracks: [], artists: [], playlists: [], albums: [], shows: [], episodes: [], audiobooks: [] };
 }
 
-/** Merge paged search windows, deduping by uri/id so an overlapping backend
- *  page never duplicates rows (or React keys). */
 function mergeSearch(pages: SearchResults[]): SearchResults {
   const out = emptyResults();
   const seen = new Set<string>();
@@ -353,8 +330,6 @@ function mergeSearch(pages: SearchResults[]): SearchResults {
   for (const pg of pages) {
     takeTracks(pg.tracks);
     takeTracks(pg.episodes);
-    // Episodes share the tracks dedupe pool on purpose: the same uri must
-    // never render twice even across buckets. Re-split below.
     takeLib(out.artists, pg.artists);
     takeLib(out.playlists, pg.playlists);
     takeLib(out.albums, pg.albums);
@@ -367,10 +342,6 @@ function mergeSearch(pages: SearchResults[]): SearchResults {
   return out;
 }
 
-/** Paged search: one usePagedList sentinel pages offset windows of
- *  SEARCH_PAGE (10) per bucket through the existing limit/offset backend.
- *  Stops when no bucket fills the window, or when a page adds nothing new
- *  (mock-safe duplicate guard). */
 function PagedSearch({
   query,
   resetKey,
@@ -391,8 +362,6 @@ function PagedSearch({
   onFirstLoad: () => void;
 }) {
   const err = useCallback((m: string) => onError(scopeHint(m) ?? m), [onError]);
-  // URIs already rendered for this query: a repeated page (same fixture
-  // twice, overlapping backend windows) ends paging instead of looping.
   const seenRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     seenRef.current = new Set();
@@ -593,9 +562,6 @@ function PagedSearch({
   );
 }
 
-/** Optimistic library save with library_contains reconcile. Rolls back on a
- *  failed write or a disagreeing server; keeps the optimistic state when the
- *  check itself cannot run. */
 function useLibrarySaved(uri: string | null, onError: (m: string) => void) {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -629,7 +595,6 @@ function useLibrarySaved(uri: string | null, onError: (m: string) => void) {
           return;
         }
       } catch {
-        // Keep the optimistic state when the check itself fails.
       }
     } catch (e) {
       setSaved(!next);
@@ -641,9 +606,6 @@ function useLibrarySaved(uri: string | null, onError: (m: string) => void) {
   return { saved, busy, toggle };
 }
 
-/** Optimistic follow. No server reconcile: the check-follow page shape is a
- *  full list read, so a toggle that fails rolls back and a toggle that
- *  succeeds stands. */
 function useFollowed(onError: (m: string) => void) {
   const [following, setFollowing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -665,8 +627,6 @@ function useFollowed(onError: (m: string) => void) {
   return { following, busy, toggle };
 }
 
-/** Paged library: playlists, albums, liked songs, followed artists.
- *  Mounted only on the library view so background tabs cost nothing. */
 function LibraryList({
   tab,
   resetKey,
@@ -687,7 +647,6 @@ function LibraryList({
   const err = useCallback((m: string) => onError(scopeHint(m) ?? m), [onError]);
   const list = usePagedList<LibraryItem | QueueItem, number | string>(
     async (limit, cursor) => {
-      // Shelves cap at 20 items per PLAN-master.md quota policy.
       const capped = Math.min(limit, 20);
       if (tab === "playlists") {
         const off = typeof cursor === "number" ? cursor : 0;
@@ -807,9 +766,6 @@ function LibraryList({
   );
 }
 
-/** Paged playlist tracks for the detail view. The wall path keeps Play and
- *  Open actions: context playback still works for playlists the viewer
- *  does not own even though the track list itself is owner-only. */
 function PlaylistTracks({
   id,
   resetKey,
@@ -836,8 +792,6 @@ function PlaylistTracks({
   onError: (m: string) => void;
 }) {
   const err = useCallback((m: string) => onError(scopeHint(m) ?? m), [onError]);
-  // Last non-throttled load failure, so an unloadable list never
-  // masquerades as an empty one. Clears per playlist and on recovery.
   const [loadError, setLoadError] = useState<string | null>(null);
   const errInline = useCallback(
     (m: string) => {
@@ -849,10 +803,6 @@ function PlaylistTracks({
   useEffect(() => {
     setLoadError(null);
   }, [resetKey, id]);
-  // Alternate-source cap note: the backend returns at most 50 tracks with an
-  // additive `truncated: true` flag (parsePlaylistItems ignores it). Latch it
-  // per playlist so the list honestly says "first 50" instead of implying
-  // the full playlist. Resets with the list; never blocks the wall fallback.
   const [truncatedList, setTruncatedList] = useState(false);
   useEffect(() => {
     setTruncatedList(false);
@@ -974,8 +924,6 @@ export default function BrowsePane(p: Props) {
   const [topTracks, setTopTracks] = useState<QueueItem[]>([]);
   const [recent, setRecent] = useState<QueueItem[]>([]);
   const [gen, setGen] = useState(0);
-  // Debounced search input: `committed` is what PagedSearch pages. Recents
-  // record the committed query once per distinct search, local only.
   const [committed, setCommitted] = useState("");
   const [recents, setRecents] = useState<string[]>(() => loadRecents());
   const searchTimer = useRef<number | null>(null);
@@ -988,7 +936,6 @@ export default function BrowsePane(p: Props) {
       try {
         localStorage.setItem(SEARCH_RECENTS_KEY, JSON.stringify(next));
       } catch {
-        // Private mode. Recents last the session.
       }
       return next;
     });
@@ -999,7 +946,6 @@ export default function BrowsePane(p: Props) {
     try {
       localStorage.removeItem(SEARCH_RECENTS_KEY);
     } catch {
-      // Private mode. Nothing persisted anyway.
     }
   }, []);
 
@@ -1048,11 +994,6 @@ export default function BrowsePane(p: Props) {
             setDetail(base);
           }
         } else if (entry.kind === "artist") {
-          // Dropped GET /artists/{id}/top-tracks. Albums strip + related
-          // artists load first so the page paints; then one search on the
-          // artist's own name backfills the top-songs strip. The strip is
-          // labeled "from search" where it renders. A failed search keeps
-          // the honestly-empty state instead of blocking the page.
           const [a, al, rel] = await Promise.all([
             api.artist(entry.id),
             api.artistAlbums(entry.id, 10, 0),
@@ -1073,7 +1014,6 @@ export default function BrowsePane(p: Props) {
               }
             }
           } catch {
-            // Keep the base detail; the strip stays empty with its hint.
           }
         } else if (entry.kind === "show") {
           const [s, ep] = await Promise.all([

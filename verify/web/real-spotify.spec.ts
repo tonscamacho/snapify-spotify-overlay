@@ -36,7 +36,7 @@ test.describe("real Spotify Web API shapes", () => {
       headers: authHeader(),
     });
     if (res.status() === 401 || res.status() === 403) throw invalidTokenError(res.status());
-    // 204 = valid "nothing playing" state; nothing to parse.
+
     if (res.status() === 204) return;
     expect(res.status()).toBe(200);
     const body = await res.json();
@@ -71,7 +71,7 @@ test.describe("real Spotify Web API shapes", () => {
       "https://lrclib.net/api/get?artist_name=Coldplay&track_name=Yellow&album_name=Parachutes&duration=266",
       { headers: { "User-Agent": "snapify-verify/1.0 (local shape check)" } },
     );
-    // 404 = track absent from lrclib; the lyrics pane treats that as plain/error.
+
     expect([200, 404]).toContain(res.status());
     if (res.status() === 404) return;
     const body = await res.json();

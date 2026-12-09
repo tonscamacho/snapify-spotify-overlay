@@ -2,18 +2,18 @@ import { test, expect } from "@playwright/test";
 import { stubTauri } from "./tauri-mock";
 import { TRACK_NAME, TRACK_ARTISTS } from "./fixtures";
 
-// Track A (player-center-120, 2.5.3): dead space under the player at mid
-// heights is gone. The body is a flex column so .pane-fill stretches it,
-// and the card centers on leftover space with safe auto margins (margins
-// collapse when content overflows, so scrolled panes never clip the top).
-// The drag floor drops to 120 px while the mini/full swap stays at the
-// full-content threshold (h <= 190), so 120-190 rests on the mini card
-// without clipping. Marquee + reduced-motion are untouched (mini marquee
-// + volume arrive via the sibling mini track). On this base
-// the mini carries prev/play/next only (shuffle/repeat arrive via the
-// sibling mini track); this spec asserts the shared transport, the mini
-// volume presence (closed, zero width, no spill), and makes
-// no claim about the sibling buttons either way.
+
+
+
+
+
+
+
+
+
+
+
+
 
 const PREFIX = process.env.CENTER_SNAP_PREFIX ?? "after";
 const DIR = "docs/bug-reports/2.5.3";
@@ -31,8 +31,8 @@ const CASES: Case[] = [
   { w: 480, h: 260, card: "full" },
   { w: 360, h: 120, card: "mini" },
   { w: 360, h: 160, card: "mini" },
-  // Tall enough that the full card fits: proves real vertical centering
-  // (gap diff), not just scroll-top pinning.
+
+
   { w: 480, h: 520, card: "full" },
 ];
 
@@ -61,8 +61,8 @@ test("reduced-motion still kills the title marquee", async ({ page }) => {
   await page.goto("/");
   const player = page.locator('section[data-pane="player"]');
   await expect(player.getByText(TRACK_NAME)).toBeVisible();
-  // The marqueeCSS survives: static ellipsis, nowrap, transform-only
-  // keyframes, and the reduced-motion kill block still in the cascade.
+
+
   const title = player.locator(".track-title");
   const cs = await title.evaluate((el) => {
     const s = getComputedStyle(el);
@@ -98,8 +98,8 @@ for (const c of CASES) {
     await page.goto("/");
     await page.getByRole("button", { name: "Dismiss shortcut hint" }).click();
     const player = page.locator('section[data-pane="player"]');
-    // Card-aware first paint: the hidden twin (display:none via the :has
-    // swap) still matches getByText, so wait on the expected card itself.
+
+
     if (c.card === "mini") {
       await expect(player.locator(".mini-row")).toBeVisible();
     } else {
@@ -120,18 +120,18 @@ for (const c of CASES) {
       await expect(mini.locator(".mini-artist")).toContainText(TRACK_ARTISTS);
       await expect(mini.getByRole("button", { name: "Previous track" })).toBeVisible();
       await expect(mini.getByRole("button", { name: "Next track" })).toBeVisible();
-      // Mini volume rides along closed: icon-button visible, slider present
-      // at zero width, still no spill anywhere in the swap band.
+
+
       await expect(mini.getByRole("button", { name: "Adjust volume" })).toBeVisible();
       await expect(mini.locator("input.vol")).toHaveCount(1);
       const miniVolW = await mini.locator("input.vol").evaluate((el) => el.getBoundingClientRect().width);
       expect(miniVolW).toBeLessThanOrEqual(1);
       await expect(player.getByRole("button", { name: "Pause", exact: true })).toHaveCount(1);
 
-      // The 120 px floor holds: the seeded height survives boot clamping.
+
       expect(Math.round(box.height)).toBe(c.h);
 
-      // No clip anywhere in the swap band: row, body, and pane never scroll.
+
       for (const sel of [
         'section[data-pane="player"] .mini-row',
         'section[data-pane="player"] .pane-body',
@@ -150,8 +150,8 @@ for (const c of CASES) {
       if (!rowBox) throw new Error("mini-row has no box");
       expect(rowBox.height).toBeLessThanOrEqual(72);
 
-      // Centered: the cover's vertical center meets the body content-box
-      // center (pre-fix the row sat top-aligned with dead space below).
+
+
       const m = await player.evaluate((pane) => {
         const body = pane.querySelector(".pane-body") as HTMLElement;
         const cover = pane.querySelector(".mini-cover") as HTMLElement;
@@ -171,7 +171,7 @@ for (const c of CASES) {
       await expect(player.locator(".player-full")).toBeVisible();
       await expect(player.locator(".mini-row")).toHaveCount(0);
 
-      // No horizontal spill anywhere in the full stack.
+
       for (const sel of [
         'section[data-pane="player"] .player-full',
         'section[data-pane="player"] .pane-body',
@@ -184,8 +184,8 @@ for (const c of CASES) {
         expect(m.scrollW, `${sel} horizontal`).toBeLessThanOrEqual(m.clientW + 1);
       }
 
-      // Transport baseline: one shared flex row, never wrapped, centers
-      // within a pixel (the nowrap the overlay row depends on).
+
+
       const wrap = await player.locator(".art-transport").evaluate(
         (el) => getComputedStyle(el).flexWrap,
       );
@@ -198,8 +198,8 @@ for (const c of CASES) {
       );
       expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
 
-      // Volume row never spills horizontally; the slider stays live
-      // (measured before any scroll so the gap probe below sees scrollTop 0).
+
+
       const vm = await player.locator(".volume-row").evaluate((el) => ({
         scrollW: el.scrollWidth,
         clientW: el.clientWidth,
@@ -207,8 +207,8 @@ for (const c of CASES) {
       console.log(`VOLUME ${c.w}x${c.h}: ` + JSON.stringify(vm));
       expect(vm.scrollW).toBeLessThanOrEqual(vm.clientW + 1);
 
-      // Art fills its spec (no flex squeeze): min(52%,148px) below the
-      // 478 px growth tier, growing above it.
+
+
       const artW = await player
         .locator(".art-top .art-img")
         .evaluate((el) => el.getBoundingClientRect().width);
@@ -245,17 +245,17 @@ for (const c of CASES) {
       });
       console.log(`FULL ${c.w}x${c.h}: ` + JSON.stringify(g));
       if (g.cardH <= g.bodyContentH + 1) {
-        // Fits: top and bottom gaps agree — no dead space pooling below.
+
         expect(Math.abs(g.topGap - g.bottomGap)).toBeLessThanOrEqual(8);
         expect(Math.abs(g.cardCenterY - g.bodyCenterY)).toBeLessThanOrEqual(8);
         expect(Math.abs(g.artCenterX - g.bodyCenterX)).toBeLessThanOrEqual(8);
       } else {
-        // Scrolls: the top pins to the body (safe centering never clips it).
+
         expect(Math.abs(g.topGap)).toBeLessThanOrEqual(1);
         expect(g.scrollTop).toBe(0);
       }
 
-      // The slider stays live even when it starts below the fold.
+
       await player.locator(".volume-row .vol").scrollIntoViewIfNeeded();
       await expect(player.locator(".volume-row .vol")).toBeVisible();
     }

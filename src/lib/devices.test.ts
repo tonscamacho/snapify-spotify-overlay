@@ -30,10 +30,10 @@ describe("mergeDeviceRows dedupe (R3)", () => {
     const rows = mergeDeviceRows(
       [
         dev(SPEAKER, "Verify Speaker", true),
-        dev(SPEAKER, "Verify Speaker", true), // reconnect double-entry
+        dev(SPEAKER, "Verify Speaker", true),
         { id: "", name: "Ghost", kind: "", isActive: false, volume: null },
-        dev("stale-sdk-9", "Snapify Overlay"), // stale previous-session registration
-        dev(LIVE_SDK, "Snapify Overlay"), // API mirror of the live id
+        dev("stale-sdk-9", "Snapify Overlay"),
+        dev(LIVE_SDK, "Snapify Overlay"),
       ],
       LIVE_SDK,
       LIVE_SDK,

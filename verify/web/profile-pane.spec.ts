@@ -1,9 +1,9 @@
-// Profile pane (Batch 2): section[data-pane="profile"] shows the signed-in
-// user header, the Timeframe range menu, stats tiles, the genre strip, the
-// listening clocks, and the tops + recents grids from the get_me +
-// get_my_top + get_recently_played fixtures. The mock branches get_my_top on
-// the timeRange arg (short_term -> 4W window, medium_term -> 6M,
-// long_term/null -> lifetime) and returns [{ track, played_at }] recents.
+
+
+
+
+
+
 import { test, expect, type Page } from "@playwright/test";
 import { stubTauri, invokedCommands, commandsNamed, mockHistoryFile } from "./tauri-mock";
 import {
@@ -14,10 +14,10 @@ import {
   PROFILE_SHORT_TRACKS,
 } from "./fixtures";
 
-// Live-width dock clearance (resolution matrix): at the default 1280x720
-// harness viewport the live dock is 140..1140, so a y24 seed sits under it
-// (the old 1920-ref 460..1460 left 24..444 just clear by 16px). Seed below
-// the band (y96) so boot is idempotent and no pane/dock overlap is possible.
+
+
+
+
 const PROFILE_LAYOUT = {
   version: 3,
   preset: "custom",
@@ -47,9 +47,7 @@ async function selectRangeMenu(profile: ReturnType<Page["locator"]>, value: stri
   await profile.locator(`[role="option"][data-value="${value}"]`).click();
 }
 
-/** Real-hover a clock wedge at its geometric midpoint (a thin wedge's
- *  box center can fall off the sliver). Centers the chart first so pane
- *  chrome never covers the point. */
+
 async function hoverClockWedge(
   page: Page,
   profile: ReturnType<Page["locator"]>,
@@ -65,8 +63,8 @@ async function hoverClockWedge(
     const rect = svg.getBoundingClientRect();
     const h = Number(path.getAttribute("data-hour") ?? "0");
     const mid = ((-90 + (h + 0.5) * 15) * Math.PI) / 180;
-    // Every wedge spans radially from the R_IN hole (30) outward, so the
-    // baseline mid-ring (31) is always on the fill, however thin.
+
+
     const rr = 31;
     const scale = rect.width / 200;
     return {
@@ -95,10 +93,10 @@ test("chip toggle hides and shows the profile pane", async ({ page }) => {
 test("header, timeframe, tiles, genres, clocks, and grids render", async ({ page }) => {
   const profile = await bootProfile(page);
 
-  // Header from get_me.
+
   await expect(profile.locator(".detail-head .detail-title")).toContainText(PROFILE_ME_NAME);
 
-  // Timeframe menu defaults to the stored range (4 weeks fresh).
+
   await expect(profile.locator("#profile-range-label")).toContainText("Timeframe");
   const timeframe = profile.locator(".range-btn");
   await expect(timeframe).toBeVisible();
@@ -108,9 +106,9 @@ test("header, timeframe, tiles, genres, clocks, and grids render", async ({ page
   await expect(profile.locator(".range-listbox")).toHaveAttribute("role", "listbox");
   expect(await profile.locator('[role="option"]').count()).toBe(6);
 
-  // Stats tiles: the default 4W slice keeps the 4 recent streams inside 28d
-  // (Today + Week A/B + Month = 200+180+210+240s = 830000ms -> 14 minutes,
-  // 4 tracks, 4 artists, top genre indie).
+
+
+
   const stats = profile.getByText("Stats", { exact: true });
   await expect(stats).toBeVisible();
   await expect(profile).toContainText("4 streams");
@@ -120,13 +118,13 @@ test("header, timeframe, tiles, genres, clocks, and grids render", async ({ page
   await expect(profile.getByText("14", { exact: true }).first()).toBeVisible();
   await expect(profile.getByText("indie", { exact: true }).first()).toBeVisible();
 
-  // Genre strip follows the slice's most-streamed artists: Short Band One
-  // and Short Band Two each stream once in the 4W window, so indie weighs 1.
+
+
   await expect(profile.getByText("Top genres", { exact: true })).toBeVisible();
   await expect(profile.getByText("indie · 1").first()).toBeVisible();
 
-  // Listening clocks: two 24-wedge radial coxcombs (streams + minutes
-  // streamed) sharing the slice buckets; each wedge carries its tooltip.
+
+
   await expect(profile.getByText("Listening clocks", { exact: true })).toBeVisible();
   await expect(profile.locator('[data-clock="streams"] [data-hour]')).toHaveCount(24);
   await expect(profile.locator('[data-clock="minutes"] [data-hour]')).toHaveCount(24);
@@ -137,8 +135,8 @@ test("header, timeframe, tiles, genres, clocks, and grids render", async ({ page
     "aria-label",
     /streams listening clock: 4 streams/,
   );
-  // Hovering an hour wedge surfaces its tooltip copy (midpoint hover:
-  // a thin wedge's box center can fall off the sliver).
+
+
   const streamsClock = await hoverClockWedge(page, profile, "streams", "0");
   await expect(streamsClock.locator(".cox-tip")).toContainText(
     /00:00 - 01:00: \d[\d,]* streams?/,
@@ -148,7 +146,7 @@ test("header, timeframe, tiles, genres, clocks, and grids render", async ({ page
     /00:00 - 01:00: \d[\d,]* minutes?/,
   );
 
-  // Grids: default range fetches short_term, so tops come from the 4W window.
+
   await expect(profile.getByText("Top songs", { exact: true })).toBeVisible();
   for (const name of PROFILE_SHORT_TRACKS) {
     await expect(profile).toContainText(name);
@@ -162,7 +160,7 @@ test("header, timeframe, tiles, genres, clocks, and grids render", async ({ page
   await expect(profile.getByText("Recent streams", { exact: true })).toBeVisible();
   await expect(profile).toContainText("Today Spin");
 
-  // Two tops kinds fetched with the 4W time_range, plus the recents page.
+
   await expect
     .poll(async () => (await commandsNamed(page, "get_my_top")).length, { timeout: 10000 })
     .toBeGreaterThanOrEqual(2);
@@ -176,7 +174,7 @@ test("header, timeframe, tiles, genres, clocks, and grids render", async ({ page
   await expect
     .poll(async () => (await commandsNamed(page, "get_recently_played")).length, { timeout: 10000 })
     .toBeGreaterThanOrEqual(1);
-  // History flag loads once on mount; the poll sync appends the live track.
+
   await expect
     .poll(async () => (await commandsNamed(page, "get_history_stats")).length, { timeout: 10000 })
     .toBeGreaterThanOrEqual(1);
@@ -193,7 +191,7 @@ test("range menu opens, selects, and respects keyboard", async ({ page }) => {
   await expect(box).toHaveAttribute("role", "listbox");
   expect(await profile.locator('[role="option"]').count()).toBe(6);
 
-  // Mouse: open and pick Today.
+
   await btn.click();
   await expect(box).toBeVisible();
   await profile.locator('[role="option"][data-value="today"]').click();
@@ -202,20 +200,20 @@ test("range menu opens, selects, and respects keyboard", async ({ page }) => {
     profile.getByText("Sliced from long-term tops plus recent streams. Not a Spotify range."),
   ).toBeVisible();
 
-  // Keyboard: focus, Enter opens, Arrows move, Enter selects, Esc closes.
+
   await btn.focus();
   await page.keyboard.press("Enter");
   await expect(box).toBeVisible();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(box).toBeHidden();
-  // Esc closes an open menu.
+
   await btn.click();
   await expect(box).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(box).toBeHidden();
 
-  // Listbox floats with a capped height.
+
   await btn.click();
   expect(await box.evaluate((el) => getComputedStyle(el).position)).toBe("absolute");
   expect(await box.evaluate((el) => getComputedStyle(el).maxHeight)).toBe("240px");
@@ -255,7 +253,7 @@ test("history import shows counts and names imports in the honesty note", async 
   const imports = await commandsNamed(page, "import_history");
   expect(imports.length).toBeGreaterThanOrEqual(1);
 
-  // The honesty note now names the import on a sliced range.
+
   await selectRangeMenu(profile, "today");
   await expect(profile.getByText(/Includes imported Extended history\./)).toBeVisible();
 });
@@ -285,7 +283,7 @@ test("toggle off/on restores the exact profile geometry", async ({ page }) => {
   await expect(page.locator('section[data-pane="profile"]')).toBeVisible();
   expect(await paneBox(page, "profile")).toEqual(before);
 
-  // The toggle persisted as custom, not as a factory preset.
+
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("snapify-layout-v3")!));
   expect(saved.version).toBe(4);
   expect(saved.scenes[saved.activeScene].preset).toBe("custom");
@@ -296,7 +294,7 @@ test("reload keeps the persisted profile geometry", async ({ page }) => {
   await bootProfile(page);
   await page.getByRole("button", { name: "Dismiss shortcut hint" }).click();
 
-  // Hide the player so there is a post-seed mutation to survive reload.
+
   await page.getByTitle("Toggle Player pane").click();
   await expect(page.locator('section[data-pane="player"]')).toHaveCount(0);
   const saved = await page.evaluate(() => localStorage.getItem("snapify-layout-v3"));
@@ -321,9 +319,9 @@ test("collapse is header-only and the OS region tightens to the header", async (
     .toBeLessThanOrEqual(48);
   const collapsed = await paneBox(page, "profile");
 
-  // The collapse path flushes regions post-paint without waiting for the
-  // 120 ms debounce; mode flips ride the atomic invoke instead. Accept
-  // either path so the spec locks behavior, not the invoke name.
+
+
+
   await expect
     .poll(
       async () => {
@@ -346,7 +344,7 @@ test("collapse is header-only and the OS region tightens to the header", async (
     )
     .toBe(true);
 
-  // Expand restores the full pane.
+
   await profile.getByRole("button", { name: "Expand Profile pane" }).click();
   await expect(profile).not.toHaveAttribute("data-collapsed", "true");
   expect(await paneBox(page, "profile")).toEqual({ x: 24, y: 96, w: 420, h: 560 });

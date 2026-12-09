@@ -625,10 +625,8 @@ describe("saved library parsers", () => {
 });
 
 describe("parsePlaylistItems via alternate source", () => {
-  // The GO-gated third source returns the existing {items, total} contract
-  // with {"track": {...}} wrappers plus an additive `truncated` bool, so
-  // this parser is untouched: walled=false flows through the already-built
-  // tracks path, and the extra flag is simply ignored here.
+
+
   const embedShaped = {
     items: [
       {

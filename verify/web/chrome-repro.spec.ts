@@ -4,19 +4,19 @@ import { STADIUM_CLAMP_DIVISOR } from "./geometry";
 import { TRACK_NAME } from "./fixtures";
 import { CAPTION_SHIELD_H, CAPTION_SHIELD_W } from "../../src/lib/layout";
 
-// Track B (2.5.1 window chrome) + Track E (2.5.4 see-through verdict): the
-// app is frameless transparent at all sizes.
-// - No native caption buttons exist in-page: the dock exposes only its own
-//   Close (minimize/maximize/close live in no pane header, at no width).
-// - Collapsed panes are header-only with zero painted spill past their box
-//   (collapsed player carries no mini card: header-only like the queue).
-// - Overlay regions carry the painted corner radius (panes 14 px, dock
-//   stadium) so the OS round-rect shape never leaves a grey halo.
-// - 2.5.4 live-Tauri verdict: caption buttons photographed "in" the
-//   overlay are the behind-window seen through transparency (maximized
-//   CopyFromScreen shows the browser + its min/max/close while the
-//   overlay paints only its gate rect). This spec locks the in-DOM half:
-//   the overlay itself paints no chrome. Screenshots land in 2.5.4.
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 function layoutFor(w: number) {
   return {
@@ -30,7 +30,7 @@ function layoutFor(w: number) {
   };
 }
 
-/** Every visible descendant border-box must sit inside the pane box. */
+
 async function spillReport(page, sel: string) {
   return page.locator(sel).evaluate((el) => {
     const pr = el.getBoundingClientRect();
@@ -99,7 +99,7 @@ async function expectCaptionShield(page) {
   expect(m).not.toBeNull();
   const parts = m![1].split(",").map((s) => Number(s.trim()));
   expect(parts.length === 4 ? parts[3] : 1).toBe(1);
-  // Shield rect rides the interactive region reports.
+
   await expect
     .poll(
       async () => {
@@ -120,7 +120,7 @@ async function expectCaptionShield(page) {
       { timeout: 10000 },
     )
     .toBe(true);
-  // No pane sits under the shield.
+
   const boxes: Array<{ x: number; y: number; w: number; h: number }> = await page
     .locator("section.pane")
     .evaluateAll((els) =>
@@ -137,10 +137,10 @@ async function expectCaptionShield(page) {
 }
 
 async function expectNoCaptionButtons(page) {
-  // No native-style caption controls anywhere in-page, at any width.
+
   expect(await page.getByRole("button", { name: /minimize/i }).count()).toBe(0);
   expect(await page.getByRole("button", { name: /maximize/i }).count()).toBe(0);
-  // The dock exposes exactly its own Close and nothing caption-like.
+
   expect(await page.locator('.dock [aria-label="Close"]').count()).toBe(1);
 }
 
@@ -150,8 +150,8 @@ async function expectRadii(page, paneRadius: number) {
   const last = regions[regions.length - 1] as unknown as {
     regions: Array<{ x: number; y: number; w: number; h: number; radius: number }>;
   };
-  // Match each live pane box to its reported region: the region must carry
-  // the painted corner radius (14 px panes), never the old square 0.
+
+
   const boxes: Array<{ x: number; y: number; w: number; h: number }> = await page
     .locator("section.pane")
     .evaluateAll((els) =>
@@ -234,27 +234,27 @@ test("chrome census on narrow stage", async ({ page }) => {
 });
 
 test("edit-OFF to interactive-ON leaves no light strip atop PLAYER", async ({ page }) => {
-  // The behind-window -/square/X is out of scope here (see the header
-  // note): this test pins the in-DOM half after the edit-OFF flip. With
-  // interact seeded on, Lock turns editing off while staying interactive.
+
+
+
   await stubTauri(page, { layout: layoutFor(360), edit: true });
   await page.goto("/");
   const player = page.locator('section[data-pane="player"]');
   await expect(player.getByText(TRACK_NAME).first()).toBeAttached();
-  // Edit mode paints the dock pill at top:12px.
+
   await expect(page.locator(".dock")).toBeVisible();
   await expect(page.locator(".app")).toHaveAttribute("data-editing", "true");
 
   await page.getByRole("button", { name: "Toggle edit lock" }).click();
 
-  // The edit-mode dock unmounts synchronously: no lingering top pill paints
-  // for a frame, and the CSS data-editing backstop hides any retained node
-  // before the region flush.
+
+
+
   await expect(page.locator(".app")).not.toHaveAttribute("data-editing", "true");
   await expect(page.locator(".dock")).toHaveCount(0);
   await expect(page.locator(".notch, .notch-strip")).toHaveCount(0);
 
-  // The backstop rule survives in the stylesheet even when no dock node does.
+
   const backstop: string[] = await page.evaluate(() => {
     const found: string[] = [];
     for (const sheet of Array.from(document.styleSheets)) {
@@ -272,8 +272,8 @@ test("edit-OFF to interactive-ON leaves no light strip atop PLAYER", async ({ pa
   });
   expect(backstop.some((c) => c.includes(".dock"))).toBe(true);
 
-  // PLAYER top edge: painted 14px clip, transparent/dark header, no
-  // near-white bar spanning the card, collapse grouped with the title.
+
+
   const audit: any = await player.evaluate((el) => {
     const pane = el as HTMLElement;
     const pr = pane.getBoundingClientRect();
@@ -318,7 +318,7 @@ test("edit-OFF to interactive-ON leaves no light strip atop PLAYER", async ({ pa
   expect(audit.radiusTL).toBe("14px");
   expect(audit.radiusTR).toBe("14px");
   expect(audit.overflow).toBe("hidden");
-  // Transparent (alpha 0) or dark: no light strip.
+
   expect(audit.headerBg).not.toBeNull();
   const m = (audit.headerBg as string).match(/rgba?\(([^)]+)\)/);
   expect(m).not.toBeNull();
@@ -327,7 +327,7 @@ test("edit-OFF to interactive-ON leaves no light strip atop PLAYER", async ({ pa
   const peak = Math.max(parts[0], parts[1], parts[2]);
   expect(alpha === 0 || peak <= 40).toBe(true);
   expect(audit.whiteBars).toEqual([]);
-  // Collapse grouped with the title, well clear of the caption corner.
+
   expect(audit.btnRightGap).not.toBeNull();
   expect(audit.btnRightGap).toBeGreaterThan(40);
   await page.screenshot({ path: `docs/bug-reports/2.5.4/chrome-edit-off-player.png` });
@@ -362,11 +362,11 @@ test("caption shield: toggle-appended queue pane clamps clear of the shield at 4
   await expect(queue).toBeVisible();
   await expect(chip).toHaveAttribute("aria-pressed", "true");
   await expectCaptionShield(page);
-  // No pane under the shield is necessary but not sufficient here: the
-  // raw cascade for this 1-pane seed is (72,72,340x230), whose top
-  // already clears the 44px shield while its right/bottom (412/302)
-  // strand off the 400x300 stage. The viewport bounds fail if the App
-  // append-site clampPaneToArea call is removed.
+
+
+
+
+
   const rect: any = await queue.evaluate((el) => {
     const r = el.getBoundingClientRect();
     return { x: r.left, y: r.top, right: r.right, bottom: r.bottom, w: r.width, h: r.height };
@@ -401,9 +401,9 @@ test("caption shield: visual rect stays constant at uiScale 1, 0.85 and 1.3", as
     expect(Math.abs(info.h - CAPTION_SHIELD_H)).toBeLessThanOrEqual(1);
     expect(info.y).toBe(0);
     expect(Math.abs(info.x + info.w - info.vw)).toBeLessThanOrEqual(1);
-    // The zoom must actually apply per k, not just leave the shield
-    // alone: computed zoom on the stage wrapper and the player pane's
-    // painted width (280 logical px times k) both track the scale.
+
+
+
     const zoomInfo: any = await page.locator('section[data-pane="player"]').evaluate((el) => {
       const wrap = el.closest(".stage")?.parentElement ?? null;
       const r = el.getBoundingClientRect();
@@ -446,11 +446,11 @@ test("caption shield: hidden under data-stream=hidden, opaque under dimmed", asy
   console.log("CAPTION-SHIELD@stream=dimmed: " + JSON.stringify(dimmed));
   expect(dimmed.display).not.toBe("none");
   expect(dimmed.opacity).toBe("1");
-  // Together, not just the shield: the stage rule must dim the panes
-  // to 0.18 while the shield stays opaque. Deleting the stage dim
-  // rule fails here even though the shield assert would still pass.
-  // Poll: the stage opacity transition settles at 0.18, it does not
-  // jump there in the same frame the attribute flips.
+
+
+
+
+
   await expect
     .poll(async () => page.locator(".stage").evaluate((el) => getComputedStyle(el).opacity), {
       timeout: 5000,
@@ -485,22 +485,22 @@ test("caption shield: paints below the dock at 800px edit mode", async ({ page }
     };
   });
   console.log("CAPTION-SHIELD@dock800: " + JSON.stringify(report));
-  // The shield rect and the dock right end share pixels at 800px, so paint
-  // order decides what is seen there: the dock must win.
+
+
   expect(report.overlap).toBe(true);
   expect(report.shieldZ).toBeLessThan(report.dockZ);
   expect(report.hitInDock).toBe(true);
-  // The shield itself is click-through by design (pointer-events none);
-  // the OS region report, asserted in expectCaptionShield, is what makes
-  // the dead corner non-fall-through in the real window.
+
+
+
   expect(report.shieldPE).toBe("none");
   expect(report.cornerInPane).toBe(false);
-  // The corner point itself skips the (pointer-events-none) shield and
-  // lands on no pane: the dead corner is paint-and-region only.
+
+
   expect(report.cornerIsShield).toBe(false);
-  // Real click on the dock Done button at its painted point: exiting
-  // edit mode unmounts the dock. This is the observable effect behind
-  // the hitInDock geometry check above.
+
+
+
   await done.click();
   await expect(page.locator(".dock")).toHaveCount(0);
   await expect(page.locator(".app")).not.toHaveAttribute("data-editing", "true");

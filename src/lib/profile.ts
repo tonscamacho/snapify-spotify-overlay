@@ -10,10 +10,8 @@ import type {
 import type { HistoryPlay } from "./history";
 import { HISTORY_MIN_MS } from "./history";
 
-/** localStorage key for the selected profile range. */
 export const PROFILE_RANGE_KEY = "snapify-profile-range";
 
-/** All selectable ranges, in UI order. */
 export const PROFILE_RANGES: readonly ProfileRange[] = [
   "today",
   "week",
@@ -23,21 +21,12 @@ export const PROFILE_RANGES: readonly ProfileRange[] = [
   "lifetime",
 ];
 
-/** Fallback when the stored value is missing or corrupt. */
 export const DEFAULT_PROFILE_RANGE: ProfileRange = "fourWeeks";
 
-/** Cap for the derived genre strip. */
 export const TOP_GENRE_CAP = 5;
 
-/** How many of the most-streamed artists the stream-weighted genre
- *  join reads. The join is a name lookup against the fetched top
- *  artists, so a wider window only raises the odds of a match; the
- *  per-render cost stays one pass over the slice plus map lookups. */
 export const STREAM_GENRE_TOP_ARTISTS = 50;
 
-/** Coerce an unknown stored value to a valid range. Anything outside
- *  the six known strings falls back to the default so callers never
- *  branch on an invalid range. */
 export function parseProfileRange(v: unknown): ProfileRange {
   if (
     v === "today" ||
@@ -64,7 +53,6 @@ export function saveProfileRange(r: ProfileRange): void {
   try {
     localStorage.setItem(PROFILE_RANGE_KEY, r);
   } catch {
-    // Private mode. The range lasts the session.
   }
 }
 
@@ -72,9 +60,6 @@ function unreachableRange(r: never): never {
   throw new Error(`unreachable profile range: ${String(r)}`);
 }
 
-/** Map a profile range to the Spotify fetch it needs. Only `fourWeeks`
- *  and `sixMonths` have real Spotify ranges; `today`/`week`/`year2026`
- *  fetch `long_term` and slice on the client (see `sliceClientRange`). */
 export function toApiTimeRange(r: ProfileRange): ApiTimeRange {
   switch (r) {
     case "fourWeeks":
@@ -91,7 +76,6 @@ export function toApiTimeRange(r: ProfileRange): ApiTimeRange {
   }
 }
 
-/** True for ranges sliced on the client from the `long_term` fetch. */
 export function isClientSlice(r: ProfileRange): boolean {
   switch (r) {
     case "today":
@@ -107,10 +91,6 @@ export function isClientSlice(r: ProfileRange): boolean {
   }
 }
 
-/** Honesty note for client-sliced ranges; null when Spotify serves the
- *  range directly and no disclaimer is owed. Pass `hasImported` when the
- *  local history store holds Extended-history imports: the note then
- *  names the import so counts never pose as pure Spotify data. */
 export function rangeHonestyNote(r: ProfileRange, opts?: { hasImported?: boolean }): string | null {
   const imported = opts?.hasImported === true ? " Includes imported Extended history." : "";
   switch (r) {
@@ -140,7 +120,6 @@ function joinArtists(v: unknown): string {
   return names.join(", ");
 }
 
-/** First usable image url, or null when none parses. */
 function pickImage(v: unknown): string | null {
   if (!Array.isArray(v)) return null;
   for (const img of v) {
@@ -158,9 +137,6 @@ function albumImage(t: Record<string, unknown>): string | null {
   return pickImage((album as Record<string, unknown>)["images"]);
 }
 
-/** Recently-played parser. Entries missing a track id or a parseable
- *  `played_at` are dropped; the rest get display fallbacks (`Unknown`
- *  name, empty artists/uri, 0 duration) matching the queue parsers. */
 export function parseRecentPlays(raw: unknown): RecentPlay[] {
   if (!raw || typeof raw !== "object") return [];
   const items = (raw as Record<string, unknown>)["items"];
@@ -189,9 +165,6 @@ export function parseRecentPlays(raw: unknown): RecentPlay[] {
   return out;
 }
 
-/** Top-tracks parser. Entries without a uri are dropped (unplayable);
- *  the rest reuse `QueueItem`, the same row shape as every other track
- *  list in the app. */
 export function parseTopTracks(raw: unknown): QueueItem[] {
   if (!raw || typeof raw !== "object") return [];
   const items = (raw as Record<string, unknown>)["items"];
@@ -211,8 +184,6 @@ export function parseTopTracks(raw: unknown): QueueItem[] {
   return out;
 }
 
-/** One top artist, validated at the parse boundary. Genres keep only
- *  non-empty strings; the image is the first usable url. */
 export interface ProfileArtist {
   id: string;
   name: string;
@@ -221,8 +192,6 @@ export interface ProfileArtist {
   uri: string;
 }
 
-/** Top-artists parser. Entries without an id are dropped; genres keep
- *  only real strings so `deriveTopGenres` never sees junk. */
 export function parseTopArtists(raw: unknown): ProfileArtist[] {
   if (!raw || typeof raw !== "object") return [];
   const items = (raw as Record<string, unknown>)["items"];
@@ -249,36 +218,18 @@ export function parseTopArtists(raw: unknown): ProfileArtist[] {
   return out;
 }
 
-/** Listened ms behind a play: the import value when present, else
- *  the track duration. NaN when neither parses. */
 function listenedMs(p: HistoryPlay): number {
   if (typeof p.msPlayed === "number" && Number.isFinite(p.msPlayed)) return p.msPlayed;
   if (typeof p.durationMs === "number" && Number.isFinite(p.durationMs)) return p.durationMs;
   return NaN;
 }
 
-/** True when a play counts: at least 30s listened. Skipped-long and
- *  forward-button-long rows COUNT (stats.fm import parity — the only
- *  gate is the 30s floor, which already covers skipped-short); only
- *  previews (`ms<30000`), empty/non-track URIs (podcasts), and
- *  unparseable ms never reach a stat, a genre, or a clock bucket.
- *  Single derivation site for the TS layer; Rust `is_counted` mirrors
- *  this exactly (same floor, same track-uri gate, same dedupe). */
 function isCountedPlay(p: HistoryPlay): boolean {
   if (p.uri === "" || !p.uri.startsWith("spotify:track:")) return false;
   const ms = listenedMs(p);
   return Number.isFinite(ms) && (ms as number) >= HISTORY_MIN_MS;
 }
 
-/** Aggregate stats over recent plays. Artist counts split the joined
- *  display string, so one `A, B` row credits both artists. Both the artist
- *  and the album key fold to lowercase, so `Radiohead` and `radiohead` count
- *  as one artist and `rankArtistsByStreams` (which also folds) agrees with
- *  this count instead of reporting a different artist total for the same
- *  slice. Albums count distinct `albumName` values (imported rows only).
- *  Only the 30s floor plus the track-uri gate filter; skipped-long rows
- *  count. Pure. Single derivation site: Rust `history_aggregates` mirrors
- *  these exact rules over the full normalized store. */
 export function deriveStats(plays: HistoryPlay[]): ProfileStats {
   const tracks = new Set<string>();
   const artists = new Set<string>();
@@ -309,11 +260,6 @@ export function deriveStats(plays: HistoryPlay[]): ProfileStats {
   };
 }
 
-/** Count genres across the top artists, sorted by count desc with an
- *  alphabetical tie-break, capped at `TOP_GENRE_CAP`. Names fold to
- *  lowercase so `Rock` and `rock` count together. Pure. This is the
- *  API-only fallback: every fetched artist counts once, regardless of
- *  how much the user actually streamed them. */
 export function deriveTopGenres(artists: ProfileArtist[]): TopGenre[] {
   const counts = new Map<string, number>();
   for (const a of artists) {
@@ -329,18 +275,12 @@ export function deriveTopGenres(artists: ProfileArtist[]): TopGenre[] {
     .slice(0, TOP_GENRE_CAP);
 }
 
-/** One artist's stream weight inside a history slice. `artist` keeps
- *  the first-seen display spelling; matching folds to lowercase. */
 export interface ArtistStreamRank {
   artist: string;
   streams: number;
   minutes: number;
 }
 
-/** Rank the slice's artists by counted streams, desc, with a
- *  case-insensitive alphabetical tie-break, capped at `topN`. Joint
- *  `A, B` rows credit both artists, mirroring `deriveStats`. Short
- *  and skipped plays never rank. Pure. */
 export function rankArtistsByStreams(
   plays: HistoryPlay[],
   topN: number = STREAM_GENRE_TOP_ARTISTS,
@@ -384,8 +324,6 @@ export function rankArtistsByStreams(
     .slice(0, cap);
 }
 
-/** Lowercased artist name -> that artist's genres. Duplicate spellings
- *  merge into the first-seen list instead of shadowing it. Pure. */
 export function genreLookup(artists: ProfileArtist[]): Map<string, string[]> {
   const lookup = new Map<string, string[]>();
   for (const a of artists) {
@@ -403,19 +341,6 @@ export function genreLookup(artists: ProfileArtist[]): Map<string, string[]> {
   return lookup;
 }
 
-/** The one stream-weighted genre join, shared by the local slice and the
- *  Rust-aggregate path. `ranks` are stream-ranked desc — the top
- *  `STREAM_GENRE_TOP_ARTISTS` of them (`rankArtistsByStreams` locally,
- *  Rust's `artistRanks` for large stores), so the 51st artist's genre
- *  never counts on either path. Each ranked artist credits every genre it
- *  carries with its whole stream count; a joint `A, B` row therefore
- *  credits each artist once, not the row's genre union once. When the
- *  join produces no genre at all (no fetched genres, or no name match),
- *  it falls back to the tags the caller's `rows` carry, once per counted
- *  play — the enriched-import data a large store pages in. Sorted by
- *  weight desc with an alphabetical tie-break, capped at `TOP_GENRE_CAP`;
- *  [] when both sources are empty, and the pane then uses
- *  `deriveTopGenres`. Pure. */
 export function genresFromRanks(
   ranks: readonly ArtistStreamRank[],
   artists: ProfileArtist[],
@@ -450,10 +375,6 @@ export function genresFromRanks(
     .slice(0, TOP_GENRE_CAP);
 }
 
-/** Bucket plays into 24 local-hour buckets, index = hour. Always
- *  returns all 24 buckets so the chart never shifts shape. `minutes`
- *  rounds each hour's listened ms, matching the `deriveStats` rounding
- *  per bucket. Short and skipped plays are not counted. Pure. */
 export function bucketListeningClocks(plays: HistoryPlay[]): ClockBucket[] {
   const buckets: ClockBucket[] = Array.from({ length: 24 }, (_, hour) => ({
     hour,
@@ -477,10 +398,6 @@ export function bucketListeningClocks(plays: HistoryPlay[]): ClockBucket[] {
 
 const DAY_MS = 86400000;
 
-/** Start of a profile window in epoch ms. Single owner for the window
- *  math: `sliceClientRange`, `sliceStoreRange` callers, and the
- *  ProfilePane slice share this so the numbers cannot drift. Null
- *  means lifetime. */
 export function rangeStartForRange(r: ProfileRange, now: number): number | null {
   switch (r) {
     case "today": {
@@ -502,12 +419,6 @@ export function rangeStartForRange(r: ProfileRange, now: number): number | null 
   }
 }
 
-/** Window a client-sliced range over timestamped recent plays. Tops
- *  carry no timestamps, so only streams filter: `today` keeps plays
- *  since local midnight, `week` the rolling 7 days, `fourWeeks` 28
- *  days, `sixMonths` 182 days, `year2026` plays since local Jan 1
- *  2026, `lifetime` everything. Bounds are inclusive; plays stamped
- *  after `now` are dropped as clock skew. Pure. */
 export function sliceClientRange(args: {
   plays: HistoryPlay[];
   range: ProfileRange;

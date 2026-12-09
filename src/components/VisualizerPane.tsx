@@ -5,10 +5,7 @@ import { PaneStateBanner } from "./BrowsePane";
 
 interface Props {
   isPlaying: boolean;
-  /** Changes per track so the motion signature follows the music. */
   seed: string | null;
-  /** True while the app is in a throttled episode: pins the unified
-   *  banner above the canvas instead of a one-off note. */
   degraded?: boolean;
   onRetry?: () => void;
 }
@@ -23,14 +20,6 @@ function hashSeed(s: string): number {
   return Math.abs(h);
 }
 
-/**
- * Ambient motion visualizer. The Spotify Web API exposes no audio
- * stream, so this renders a deterministic motion signature seeded by
- * the track: layered sines advance only while the track plays and
- * freeze on pause. One rAF loop, no allocations per frame, paused
- * while the window is hidden. Reduced motion freezes it too unless
- * the user forces motion from the pane.
- */
 export default function VisualizerPane(p: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef({ isPlaying: p.isPlaying, seed: hashSeed(p.seed ?? "idle") });
@@ -38,9 +27,6 @@ export default function VisualizerPane(p: Props) {
   stateRef.current.isPlaying = p.isPlaying;
   stateRef.current.seed = hashSeed(p.seed ?? "idle");
 
-  // Reduced-motion override. The OS setting freezes the loop by default;
-  // the user can force motion from the pane itself. Persisted beside the
-  // other snapify-* prefs so the choice survives reloads.
   const [forceMotion, setForceMotion] = useState<boolean>(() => {
     try {
       return localStorage.getItem("snapify-force-motion") === "1";
@@ -61,13 +47,10 @@ export default function VisualizerPane(p: Props) {
     try {
       localStorage.setItem("snapify-force-motion", "1");
     } catch {
-      // Private mode. Lasts the session.
     }
   };
   const lightRef = useRef<boolean | null>(null);
   const sizeRef = useRef<{ w: number; h: number }>({ w: 300, h: 120 });
-  // Mirror of the render-time motion decision for the rAF closure, which
-  // never re-subscribes: OS setting flips apply on the next frame.
   const motionRef = useRef({ isPlaying: p.isPlaying, motionOff });
   motionRef.current.isPlaying = p.isPlaying;
   motionRef.current.motionOff = motionOff;
@@ -98,7 +81,6 @@ export default function VisualizerPane(p: Props) {
       const { seed } = stateRef.current;
       const playing = motionRef.current.isPlaying && !motionRef.current.motionOff;
       if (!playing) {
-        // Paused or reduced-motion: one static frame per track, then idle.
         const sig = `static:${seed}`;
         if (sig === lastStatic) return;
         lastStatic = sig;
@@ -133,8 +115,6 @@ export default function VisualizerPane(p: Props) {
 
     draw();
     const loop = () => {
-      // While frozen (paused or reduced-motion) draw() keeps one static
-      // frame per track and returns; the guard inside makes this cheap.
       if (!document.hidden) draw();
       raf = window.requestAnimationFrame(loop);
     };

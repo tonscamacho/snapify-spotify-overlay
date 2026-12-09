@@ -1,7 +1,3 @@
-/* APPLE SOLID — quiet surfaces, content leads.
-   No blur, no refraction, no pointer bloom, no sheen, no springs.
-   Motion is opacity and background-color only, 120-160ms. */
-
 :root {
   --surface: #17171a;
   --surface-2: #1e1e22;
@@ -87,8 +83,6 @@ select:focus-visible,
   color: var(--txt);
 }
 
-/* ---------- login gate ---------- */
-
 .gate {
   position: absolute;
   inset: 0;
@@ -131,20 +125,11 @@ select:focus-visible,
   line-height: 1.5;
 }
 
-/* ---------- stage + panes ---------- */
-
 .stage {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
-
-/* Caption shield: .app-level dead corner over the behind-window caption
-   cluster. Paints above panes and snap guides (z-index 90) and below the
-   dock, hint chip, modal backdrop (200), notch (201), and toasts (300),
-   so edit-mode chrome at the top-right stays usable. Size comes from
-   CAPTION_SHIELD_W/H inline (layout.ts); outside the zoom wrapper the
-   painted size is constant at every uiScale. */
 .caption-shield {
   position: absolute;
   top: 0;
@@ -181,9 +166,6 @@ select:focus-visible,
   gap: 8px;
   padding: 10px 16px 2px;
   min-height: 26px;
-  /* No separate header bar: the pane surface shows through, so the top
-     edge can never paint a light full-width strip that reads as a native
-     caption above the PLAYER card. */
   background: transparent;
 }
 
@@ -229,15 +211,6 @@ select:focus-visible,
   flex-direction: column;
   position: relative;
 }
-
-/* Player vertical centering (2.5.3): the body is a flex column so
-   .pane-fill stretches the full content box (pre-fix it wrapped content
-   height and leftover space pooled at the bottom). The full card then
-   centers on leftover space with safe auto margins: the margins absorb
-   free space equally when the card fits, and collapse to zero when it
-   overflows, so a scrolled pane pins the top instead of clipping it.
-   The mini row is content-sized and centers the same way. Symmetric
-   padding keeps top/bottom gaps within 8 px. */
 .pane[data-pane="player"] .pane-body {
   display: flex;
   flex-direction: column;
@@ -287,16 +260,11 @@ select:focus-visible,
   border-radius: 999px;
 }
 
-/* ---------- player card ---------- */
-
 .player-card {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
-
-/* Compact miniplayer art: a modest centered square with dark breathing
-   room around it, never full-bleed. Transport overlays the art. */
 .art-top {
   position: relative;
   margin-top: 4px;
@@ -321,9 +289,6 @@ select:focus-visible,
   place-items: center;
   color: var(--faint);
 }
-
-/* Transport revealed over the art. Opacity only, inside the motion budget;
-   focus-within keeps it keyboard-reachable, hover:none keeps it on touch. */
 .art-overlay {
   position: absolute;
   inset: auto 0 0 0;
@@ -362,13 +327,6 @@ select:focus-visible,
   flex: none;
   padding: 0;
 }
-
-/* Equal optical glyph size: one shared svg box for all five transport
-   glyphs on a single flex baseline. Stroked Shuffle/Repeat read thin
-   next to filled Prev/Next/Play, so the shared stroke-width bump lifts
-   their optical weight (filled paths carry stroke="none" and are
-   unaffected). flex:none locks the boxes so narrow panes cannot shrink
-   the disc into an oval. */
 .art-transport svg {
   display: block;
 }
@@ -441,9 +399,6 @@ select:focus-visible,
   text-overflow: ellipsis;
   margin-top: 1px;
 }
-
-/* Mini-player title row: bold title takes the ellipsis, the like-check
-   pins to the row's right end. Opacity/background only, in budget. */
 .title-row {
   display: flex;
   align-items: center;
@@ -601,8 +556,6 @@ select:focus-visible,
   opacity: 0.5;
   cursor: default;
 }
-
-/* Compact times: elapsed + remaining flank a slim bar that takes the row. */
 .times-flank {
   align-items: center;
   gap: 8px;
@@ -613,11 +566,6 @@ select:focus-visible,
   min-width: 0;
   margin-top: 0;
 }
-
-/* Hover marquee for long titles. JS adds .is-marquee only while the
-   pointer hovers an overflowing title (scrollWidth > clientWidth) and
-   sets --marquee-dist to the overflow width; short titles never animate.
-   Transform-only keyframes; reduced-motion kills it (plain ellipsis). */
 .track-title.is-marquee {
   text-overflow: clip;
 }
@@ -635,8 +583,6 @@ select:focus-visible,
     transform: translateX(calc(-1 * var(--marquee-dist, 0px)));
   }
 }
-
-/* Small green destination line: text only, no controls. */
 .device-line {
   font-size: 11px;
   color: var(--signal);
@@ -659,9 +605,6 @@ select:focus-visible,
   min-width: 0;
   width: auto;
 }
-
-/* Playback device section (Settings dialog). Reuses the device list,
-   cell, empty, actions, and foot rows from the old player panel. */
 .settings-device {
   display: flex;
   flex-direction: column;
@@ -773,8 +716,6 @@ select:focus-visible,
   color: #111;
 }
 
-/* ---------- buttons ---------- */
-
 .btn {
   padding: 10px 18px;
   border-radius: var(--r-sm);
@@ -811,8 +752,6 @@ select:focus-visible,
   font-size: 12px;
 }
 
-/* ---------- empty states ---------- */
-
 .empty {
   padding: 16px 8px;
   text-align: center;
@@ -848,8 +787,6 @@ select:focus-visible,
   line-height: 1.5;
 }
 
-/* ---------- lyrics ---------- */
-
 .lyrics-meta {
   display: flex;
   align-items: center;
@@ -877,7 +814,6 @@ select:focus-visible,
   cursor: pointer;
   padding: 6px 10px;
   border-radius: 6px;
-  /* em so the lyrics-container size multiplier reaches each line. */
   font-size: 0.875em;
   line-height: 1.65;
   color: var(--faint);
@@ -909,7 +845,6 @@ select:focus-visible,
 }
 
 .trans {
-  /* em so the lyrics-container size multiplier reaches translations. */
   font-size: 0.78125em;
   font-weight: 400;
   line-height: 1.5;
@@ -923,15 +858,11 @@ select:focus-visible,
   line-height: 1.75;
   color: var(--dim);
 }
-
-/* Dyslexia-friendly lyrics: wider rhythm plus heavier lines, no webfont. */
 .lyrics-dyslexia .line {
   line-height: 2;
   letter-spacing: 0.04em;
   font-weight: 500;
 }
-
-/* ---------- visualizer ---------- */
 
 .viz-meta {
   display: flex;
@@ -966,8 +897,6 @@ select:focus-visible,
   padding-top: 6px;
 }
 
-/* ---------- queue ---------- */
-
 .pane-subhead {
   display: flex;
   justify-content: space-between;
@@ -984,9 +913,6 @@ select:focus-visible,
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
-
-/* Queue context ("Next from: <playlist>"). A quiet full-width button that
-   opens the playing collection in the browse pane. */
 .queue-context {
   display: flex;
   align-items: baseline;
@@ -1077,8 +1003,6 @@ select:focus-visible,
   color: var(--faint);
   flex: none;
 }
-
-/* Secondary row actions reveal on hover, always visible on touch. */
 .q .row-act {
   opacity: 0;
 }
@@ -1091,8 +1015,6 @@ select:focus-visible,
     opacity: 1;
   }
 }
-
-/* ---------- resize (8 handles, edit mode only) ---------- */
 
 .rz {
   position: absolute;
@@ -1150,16 +1072,11 @@ select:focus-visible,
   position: absolute;
   inset: 0;
 }
-
-/* Keyboard-reached handles must show focus: the generic :focus-visible
-   rule covers buttons/inputs only, so handles get their own ring. */
 .rz:focus,
 .rz:focus-visible {
   outline: 2px solid #0a84ff;
   outline-offset: 2px;
 }
-
-/* ---------- snap guides ---------- */
 
 .guide-v,
 .guide-h {
@@ -1181,8 +1098,6 @@ select:focus-visible,
   height: 1px;
 }
 
-/* ---------- editor dock + hint ---------- */
-
 .dock {
   position: fixed;
   top: 12px;
@@ -1194,15 +1109,6 @@ select:focus-visible,
   flex-wrap: wrap;
   row-gap: 4px;
   column-gap: 4px;
-  /* Single-row desktop pill: 15 dock children (7 tbtn + 6 pane chips +
-     2 seps) measure ~927 px intrinsic, so the old 760 px cap wrapped to a
-     760x78 two-row pill at 1920x1080. Two changes: width:max-content so
-     the centered pill (left:50% leaves only half the viewport as
-     shrink-to-fit space, which wrapped at 1366 wide before any cap) sizes
-     to its content, and the cap rises to 1000 px so one row holds at any
-     viewport >= 1280 px. Below ~986 px 94vw shrinks under the content and
-     the kept wrap degrades gracefully to two rows, while data-narrow /
-     short keep their nowrap scroll row. */
   width: max-content;
   max-width: min(94vw, 1000px);
   padding: 6px 10px;
@@ -1214,9 +1120,6 @@ select:focus-visible,
   z-index: 200;
   pointer-events: auto;
 }
-
-/* Labeled dock controls: icon plus a short text label so every control is
-   identifiable without its tooltip. Width auto lets labels breathe. */
 .dock .tbtn {
   width: auto;
   min-height: 30px;
@@ -1244,26 +1147,11 @@ select:focus-visible,
   background: var(--stroke);
   margin: 0 4px;
 }
-
-/* Edit-OFF paint backstop: the dock/notch unmount synchronously with the
-   editing flag (App.tsx editing&&loggedIn gate), and this rule flips in the
-   same style recalc as data-editing — before any region flush — so no frame
-   can paint a lingering top pill that reads as caption chrome. */
 .app:not([data-editing="true"]) .dock,
 .app:not([data-editing="true"]) .notch,
 .app:not([data-editing="true"]) .notch-strip {
   display: none !important;
 }
-
-/* ---------- editor notch (collapsed dock) ---------- */
-/* Edit-only with notch autohide on: a plain black pill at top-center plus
-   a transparent pill-width top-edge hover strip (same 120px centered pill,
-   capped at 200px). The strip stays pointer-events: none and is excluded
-   from the OS hit-regions (see overlay.ts): it is invisible, so reporting
-   it strands a 120x12 click-eating bar across mode flips. Hover reveal
-   flows through the window mousemove listener instead; the visible .notch
-   pill keeps pointer-events: auto. z-index sits above panes (dock 200) and
-   below toasts (300). */
 
 .notch-strip {
   position: fixed;
@@ -1365,8 +1253,6 @@ select:focus-visible,
   height: 14px;
   cursor: pointer;
 }
-
-/* ---------- settings ---------- */
 
 .modal-back {
   position: fixed;
@@ -1534,8 +1420,6 @@ select:focus-visible,
   color: #fff !important;
 }
 
-/* ---------- toast ---------- */
-
 .toasts {
   position: fixed;
   bottom: 18px;
@@ -1584,8 +1468,6 @@ select:focus-visible,
 .toast-error::before {
   background: #ff5a52;
 }
-
-/* ---------- browse pane ---------- */
 
 .browse-tabs {
   display: flex;
@@ -1690,19 +1572,6 @@ select:focus-visible,
 .detail-head .btn {
   margin-top: 6px;
 }
-
-/* ---------- profile pane ----------
-   Stat tiles + genre chips + tops lists + listening clock. Token-only
-   surfaces (surface-2/stroke/txt/dim/faint/signal/skel); motion is
-   opacity/background-color at the theme duration, no keyframes.
-
-   Section rhythm: the sticky header owns the space on both sides of its
-   row (8px above, 8px below) and the blocks between headers carry no
-   margin, so header-to-content and content-to-header read as one step.
-   Before this the pane ran a 9.4px gap under a header against a 16px gap
-   above the next one. Only the block directions are set here: the later
-   sticky rule owns margin-inline so the header bar keeps its full-bleed
-   background. */
 .pane[data-pane="profile"] .profile-subhead {
   margin-top: var(--sp-2);
   margin-bottom: var(--sp-2);
@@ -1712,15 +1581,6 @@ select:focus-visible,
 .pane[data-pane="profile"] .empty-sub {
   margin-block: 0;
 }
-
-/* Eight tiles, three per row, one gutter, one padding. minmax(0, 1fr)
-   states the track floor instead of leaving it to the tile's min-width,
-   so a long genre name can never widen a column. The value is one nowrap
-   line, so a live count cannot change the row height either. dl/dt/dd
-   keeps each label next to its value in the reading order while the grid
-   rows put the value on top. Every value is the same size and every tile
-   the same height, so the eight cards read as one aligned block; the word
-   values step down by weight, not by size. */
 .profile-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1766,22 +1626,13 @@ select:focus-visible,
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-/* Word values (top genre, peak hour) carry a count's measure at a lighter
-   weight: they are context beside the counts, not another headline. */
 .profile-stat-word dd {
   font-weight: 500;
   letter-spacing: -0.01em;
 }
-
-/* A dash placeholder is not a count. Muted, so an absent value never
-   reads as a small real one. */
 .profile-stat[data-empty] dd {
   color: var(--faint);
 }
-
-/* Genre strip: one quiet chip per ranked genre, count in the label tone so
-   the name reads first. */
 .profile-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1809,9 +1660,6 @@ select:focus-visible,
   font-variant-numeric: tabular-nums;
   color: var(--faint);
 }
-
-/* No genre data is a one-line note, not a section-filling headline: the
-   four list empty states below own their sections. */
 .profile-empty {
   padding: var(--sp-3) var(--sp-2);
 }
@@ -1859,8 +1707,6 @@ select:focus-visible,
   fill: var(--dim);
   font-size: 10px;
 }
-
-/* Sticky section headers sit on the solid surface. */
 .pane-subhead,
 .lyrics-meta,
 .viz-meta,
@@ -1873,16 +1719,12 @@ select:focus-visible,
   margin-inline: calc(var(--pad-pane) * -1);
   padding: 8px var(--pad-pane) 6px;
 }
-
-/* One scroller per pane. Inner lists fill instead of nesting. */
 .lyrics,
 .plain,
 .queue {
   max-height: none;
   overflow: visible;
 }
-
-/* Static skeleton placeholders. No shimmer. */
 .skel {
   border-radius: 6px;
   background: var(--skel);
@@ -1902,8 +1744,6 @@ select:focus-visible,
   background: var(--stroke);
   margin-inline: 2px;
 }
-
-/* Spotify attribution mark. */
 .spotify-mark {
   display: inline-flex;
   align-items: center;
@@ -1972,10 +1812,6 @@ select:focus-visible,
 .sentinel {
   list-style: none;
 }
-
-/* Narrow panes shed secondary chrome before titles clip. The player keeps
-   both times flanking the bar and the device name ellipsizing so the
-   mini-player read survives at small widths. */
 @container (max-width: 330px) {
   .q-time,
   .q-index,
@@ -1988,9 +1824,6 @@ select:focus-visible,
     width: 28px;
     height: 28px;
   }
-  /* Stat tiles drop to two columns once the pane's content box is at most
-     330px (pane width 332 with its 1px borders); the 340px default keeps
-     three columns. Three tiles at that width ellipsize values, two fit. */
   .profile-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2018,16 +1851,12 @@ select:focus-visible,
     height: 16px;
   }
 }
-
-/* Wide panes keep room for the overlay row. */
 @container (min-width: 480px) {
   .browse-thumb {
     width: 44px;
     height: 44px;
   }
 }
-
-/* ---------- light preset ---------- */
 
 .app[data-theme="light"] {
   --surface: #ffffff;
@@ -2164,12 +1993,6 @@ select:focus-visible,
   background: rgba(0, 0, 0, 0.35);
 }
 
-/* ---------- sparkles preset: starry night sky ----------
-   Deep-navy surfaces, moonlit champagne accents. Starfield is static
-   layered gradients only (no animation: motion stays opacity /
-   background-color, 120-160ms per the header policy). Toast keeps its
-   status dot; glass sheen rules below still win when opted in. */
-
 .app[data-theme="sparkles"] {
   --surface: #0b1330;
   --surface-2: #141d42;
@@ -2189,9 +2012,6 @@ select:focus-visible,
 .app[data-theme="sparkles"]::selection {
   background: rgba(234, 217, 168, 0.3);
 }
-
-/* Static starfield + faint milky-way band on the large surfaces.
-   Painted over the token background; text contrast is untouched. */
 .app[data-theme="sparkles"] .dock,
 .app[data-theme="sparkles"] .modal {
   background-image:
@@ -2204,12 +2024,6 @@ select:focus-visible,
     radial-gradient(1.5px 1.5px at 64% 84%, rgba(255, 255, 255, 0.55), transparent 62%),
     linear-gradient(115deg, transparent 52%, rgba(190, 205, 255, 0.07) 66%, transparent 80%);
 }
-
-/* The pane starfield rides ::after instead of background-image. A
-   multi-layer background serializes background-clip once per layer,
-   which breaks the halo invariant (pane paint stays padding-box); the
-   overlay keeps the pane itself on one background layer with the same
-   paint, box, and hit behavior. Glass keeps ::before for its sheen. */
 .app[data-theme="sparkles"] .pane::after {
   content: "";
   position: absolute;
@@ -2358,17 +2172,9 @@ select:focus-visible,
   background: rgba(190, 205, 255, 0.08);
   color: var(--moon-bright);
 }
-
-/* Restrained easter egg: one sparkle per empty state, static. */
 .app[data-theme="sparkles"] .empty-title::after {
   content: " ✨";
 }
-
-/* ---------- pastel preset: warm cream + candy washes ----------
-   Cream shell, per-pane candy tints (pink / mint / butter / lavender /
-   sky), warm-cocoa text and controls. Flat background-color washes only, no
-   animation: motion stays opacity / background-color, 120-160ms per the
-   header policy. Toast keeps its status dot. */
 
 .app[data-theme="pastel"] {
   --surface: #fff9ef;
@@ -2389,8 +2195,6 @@ select:focus-visible,
 .app[data-theme="pastel"]::selection {
   background: rgba(196, 116, 140, 0.28);
 }
-
-/* Candy cards: one wash per pane, dock stays cream, modal/toast stay cream. */
 .app[data-theme="pastel"] .pane[data-pane="player"] {
   background-color: #fceef1;
 }
@@ -2550,9 +2354,6 @@ select:focus-visible,
   background: rgba(183, 226, 198, 0.45);
   color: var(--cocoa);
 }
-
-/* Restrained easter eggs, static: one per empty state, one on the
-   coachmark corner. Never animated, never on the dock transport row. */
 .app[data-theme="pastel"] .empty-title::after {
   content: " 🐈‍⬛";
 }
@@ -2561,20 +2362,11 @@ select:focus-visible,
   content: " 🐈‍⬛";
 }
 
-/* ---------- appearance: surface + corners (opt-in) ---------- */
-/* Solid + rounded is the default and stays pixel-identical: the rules
-   below only match data-surface="glass" / data-corners="sharp". */
-
 .app[data-corners="sharp"] {
   --r-lg: 0;
   --r-md: 0;
   --r-sm: 0;
 }
-/* Pill shapes (dock, chips, hint-chip) use literal 999px radii, so
-   they stay round while pane/control radii go sharp. */
-
-/* Liquid Glass tokens, recovered from the 1.2.1 glass overlay and
-   adapted to the current solid theme (current radius vars kept). */
 .app[data-surface="glass"] {
   --glass-regular: rgba(20, 24, 32, 0.42);
   --glass-clear: rgba(20, 24, 32, 0.18);
@@ -2590,8 +2382,6 @@ select:focus-visible,
 .app[data-surface="glass"] .dock,
 .app[data-surface="glass"] .modal {
   background: var(--glass-regular);
-  /* The background shorthand resets background-clip to border-box;
-     re-pin the halo invariant so pane paint stays inside the radius. */
   background-clip: padding-box;
   border-color: var(--lg-stroke);
   backdrop-filter: blur(var(--lg-blur-regular)) saturate(var(--lg-saturate)) brightness(var(--lg-bright)) contrast(var(--lg-contrast));
@@ -2600,11 +2390,6 @@ select:focus-visible,
     inset 0 -1px 1px rgba(255, 255, 255, 0.18),
     inset 1px 0 1px rgba(255, 255, 255, 0.2), inset -1px 0 1px rgba(255, 255, 255, 0.2);
 }
-
-/* Diagonal sheen under content (::before is free on pane/dock/modal;
-   toast keeps ::before as its status dot and stays solid). No
-   animation is added, so reduced-motion needs no carve-out and the
-   backdrop-filter stays. */
 .app[data-surface="glass"] .pane::before,
 .app[data-surface="glass"] .dock::before,
 .app[data-surface="glass"] .modal::before {
@@ -2615,10 +2400,6 @@ select:focus-visible,
   pointer-events: none;
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.18), transparent 40%);
 }
-
-/* Light-mode glass: an opaque-enough white base acts as the scrim so
-   dark text (--txt #1d1d1f, --faint at 0.68 for 4.5:1) stays legible
-   over any backdrop, bright or dark. */
 .app[data-theme="light"][data-surface="glass"] {
   --glass-regular: rgba(255, 255, 255, 0.62);
   --glass-clear: rgba(255, 255, 255, 0.35);
@@ -2632,17 +2413,6 @@ select:focus-visible,
   box-shadow: 0 16px 40px rgba(30, 40, 70, 0.16), inset 0 1px 1px var(--lg-spec-top);
 }
 
-/* ---------- pastel + glass: warm-cream scrim + tinted scrims ----------
-   The dark glass base (--glass-regular navy) would fragment the candy
-   panes, and the opaque candy washes (0,4,0) beat the glass base
-   (0,3,0). Every background rule here carries >= (0,4,0) so panes,
-   dock, and modal agree: generic warm scrim first, per-pane tinted
-   twins of the solid washes above, then translucent fixes for the
-   opaque inner surfaces (sticky headers, search, device well, icon
-   wells). Cocoa text tokens come from pastel untouched and stay
-   legible over the light scrims. Toast/hint keep their solid cream
-   by design (status dot lives on ::before). */
-
 .app[data-theme="pastel"][data-surface="glass"] {
   --glass-regular: rgba(255, 249, 239, 0.62);
   --glass-clear: rgba(255, 249, 239, 0.35);
@@ -2655,14 +2425,9 @@ select:focus-visible,
 .app[data-theme="pastel"][data-surface="glass"] .modal {
   box-shadow: 0 16px 40px rgba(122, 90, 58, 0.18), inset 0 1px 1px var(--lg-spec-top);
 }
-
-/* Generic warm scrim so any pane without a tint still agrees (0,4,0). */
 .app[data-theme="pastel"][data-surface="glass"] .pane {
   background-color: rgba(255, 249, 239, 0.62);
 }
-
-/* Per-pane tinted scrims: translucent twins of the solid candy washes
-   (0,5,0) so they beat the opaque washes regardless of source order. */
 .app[data-theme="pastel"][data-surface="glass"] .pane[data-pane="player"] {
   background-color: rgba(252, 238, 241, 0.62);
 }
@@ -2694,11 +2459,6 @@ select:focus-visible,
 .app[data-theme="pastel"][data-surface="glass"] .modal {
   background-color: rgba(255, 249, 239, 0.66);
 }
-
-/* Opaque inner surfaces go translucent so the blur shows through.
-   Sticky headers ride a near-opaque twin of their pane tint (0,6,0):
-   scrolled lines slide under a frosted bar instead of ghosting through
-   the header text, while the pane body keeps the lighter 0.62 scrim. */
 .app[data-theme="pastel"][data-surface="glass"] .pane-subhead,
 .app[data-theme="pastel"][data-surface="glass"] .lyrics-meta,
 .app[data-theme="pastel"][data-surface="glass"] .viz-meta,
@@ -2728,9 +2488,6 @@ select:focus-visible,
 .app[data-theme="pastel"][data-surface="glass"] .pane[data-pane="profile"] .profile-subhead {
   background-color: rgba(251, 238, 226, 0.92);
 }
-
-/* Frosted-bar blur so scrolled lines smear under the 0.92 tint instead
-   of ghosting through the header text. */
 .app[data-theme="pastel"][data-surface="glass"] .pane[data-pane="lyrics"] .lyrics-meta,
 .app[data-theme="pastel"][data-surface="glass"] .pane[data-pane="queue"] .pane-subhead,
 .app[data-theme="pastel"][data-surface="glass"] .pane[data-pane="visualizer"] .viz-meta,
@@ -2752,43 +2509,24 @@ select:focus-visible,
   background-color: rgba(250, 237, 213, 0.55);
 }
 
-/* ---------- custom overlay color (2.5.4) ----------
-   Precedence (documented): custom wins over the pastel candy washes
-   and the sparkles starfield, then falls back to the theme --surface.
-   App sets --overlay (normalized #rrggbb) and --overlay-glass (its
-   translucent twin) inline on .app only while a custom color is
-   stored, and marks data-overlay-color="custom". Empty (theme
-   default) sets neither, so every theme renders exactly as before.
-   Glass keeps its backdrop-filter and sheen; only the tint changes. */
-
 .app[data-overlay-color="custom"] {
   --surface: var(--overlay);
   --surface-2: var(--overlay);
   --glass-regular: var(--overlay-glass);
   --glass-clear: var(--overlay-glass);
 }
-
-/* Neutralize the per-pane candy washes and the sparkles starfield
-   while custom wins. The [data-pane] holds (0,4,0) specificity so
-   these outrank the pastel per-pane washes; dock/modal tie their
-   pastel counterparts and win by coming later in the file. */
 .app[data-overlay-color="custom"] .pane[data-pane],
 .app[data-overlay-color="custom"] .dock,
 .app[data-overlay-color="custom"] .modal {
   background-color: var(--overlay);
   background-image: none;
 }
-
-/* Glass stays translucent: this twin wins back over the opaque rule
-   above when both attrs are present. Backdrop-filter is untouched. */
 .app[data-overlay-color="custom"][data-surface="glass"] .pane[data-pane],
 .app[data-overlay-color="custom"][data-surface="glass"] .dock,
 .app[data-overlay-color="custom"][data-surface="glass"] .modal {
   background: var(--overlay-glass);
   background-image: none;
 }
-
-/* Settings row controls: swatch plus hex field plus reset. */
 .overlay-color-controls {
   display: inline-flex;
   gap: 8px;
@@ -2828,13 +2566,6 @@ select:focus-visible,
     animation: none;
   }
 }
-
-/* ---------- PR8: scenes, stream-safe, collapse, mini, banner ----------
-   New rules only; light/glass/corners values above are untouched. */
-
-/* Streaming-safe auto-hide: a CSS-only ghost over the stage. Opacity
-   only, inside the theme's motion budget. Hit regions are untouched so
-   the overlay stays interactive while hidden. */
 .stage {
   transition: opacity var(--dur) var(--ease);
 }
@@ -2847,13 +2578,6 @@ select:focus-visible,
 .app[data-stream="dimmed"] .stage {
   opacity: 0.18;
 }
-
-/* The shield is .app-level, outside the stage group, so the stage
-   opacity rules above never reach it. Hidden: remove it entirely so
-   stream capture stays clean (the whole stage is gone anyway, so the
-   behind-window glyphs showing through is the accepted trade). Dimmed:
-   keep it fully opaque, so the dead corner stays dead while the panes
-   ghost behind it. */
 .app[data-stream="hidden"] .caption-shield {
   display: none;
 }
@@ -2861,12 +2585,6 @@ select:focus-visible,
 .app[data-stream="dimmed"] .caption-shield {
   opacity: 1;
 }
-
-/* Per-pane collapse toggle in the pane header. Always visible (not just
-   edit mode) so the mini player stays one press away mid-game. The toggle
-   sits with the title at the header's leading edge, never at the far-right
-   caption corner, so a lone chevron atop a light pane can't mimic the
-   native -/square/X cluster. */
 .collapse-btn {
   margin-left: 0;
   width: 22px;
@@ -2892,12 +2610,6 @@ select:focus-visible,
   background: rgba(0, 0, 0, 0.05);
   color: #000;
 }
-
-/* Collapsed panes drop their content floor and hide the body; the stored
-   geometry survives in state so expand restores it exactly. The extra
-   [data-pane] keeps this above later per-type body rules (queue flex)
-   regardless of source order; the player block override below still wins
-   on equal specificity because it comes later. */
 .pane[data-collapsed="true"] {
   min-height: 0;
 }
@@ -2905,12 +2617,6 @@ select:focus-visible,
 .pane[data-pane][data-collapsed="true"] .pane-body {
   display: none;
 }
-
-/* Mini player card: circular art + marquee title/artist + thin progress +
-   shuffle/prev/play/next/repeat + expanding volume. overflow:hidden plus
-   per-line ellipsis keeps long titles inside the box; the progress fill
-   has no transition (instant state, safe under prefers-reduced-motion
-   without an override). */
 .mini-row {
   display: none;
   align-items: center;
@@ -2973,14 +2679,6 @@ select:focus-visible,
   outline: 2px solid #0a84ff;
   outline-offset: 2px;
 }
-
-/* Mini marquee (2.5.4): same overflow-gated mechanics as the full-player
-   title. JS adds .is-marquee only while the pointer hovers or keyboard
-   focuses an overflowing line (scrollWidth > clientWidth + 1) and sets
-   --marquee-dist to the overflow width; short lines never animate.
-   Transform-only keyframes; the reduced-motion block above kills all
-   three. Title and artist run one at a time so the row never moves
-   twice at once. */
 .mini-title.is-marquee,
 .mini-artist.is-marquee {
   text-overflow: clip;
@@ -2991,14 +2689,6 @@ select:focus-visible,
   display: inline-block;
   animation: title-marquee 6s linear infinite alternate;
 }
-
-/* Mini volume (2.5.4): icon-button closed, same slider open. A permanent
-   thin bar was measured and rejected: 56-64 px of slider leaves ~43 px
-   of meta at 280 px and collapses the title to nothing. The icon costs
-   one aux slot (26-28 px) closed and reveals the slider only while the
-   cluster is hovered or focused, so the closed row keeps its 72 px cap
-   with zero spill at 280/300/340 + 280x120. Opacity and width only, in
-   the theme motion budget; reduced-motion already zeroes transitions. */
 .mini-vol {
   display: flex;
   align-items: center;
@@ -3055,11 +2745,6 @@ select:focus-visible,
   flex: none;
   padding: 0;
 }
-
-/* Mini shuffle/repeat flankers: same .icon-btn behavior (hover, .is-on
-   dot, disabled dim) at a smaller box so shuffle/prev/play/next/repeat
-   still fits the 72 px row with zero spill at 280 px. 14 px glyphs keep
-   optical weight next to the 15 px transport glyphs. */
 .mini-row .icon-btn.mini-aux {
   width: 28px;
   height: 28px;
@@ -3077,18 +2762,6 @@ select:focus-visible,
   flex: none;
   margin: 0;
 }
-
-/* Collapsed player is header-only like the queue: the generic
-   [data-collapsed] rule above hides .pane-body, so no player exception.
-   The mini card never renders when collapsed (App gates compact to
-   expanded-only). */
-
-/* Expanded-compact mini: the mini row reaches the DOM only when the App
-   flags an EXPANDED pane compact (w<360, h<=190 floor-inclusive). Hide the
-   full player whenever the mini is present so track text and Play/Pause
-   resolve once. The 68 px reference (EXPANDED_COMPACT_H in
-   src/lib/layout.ts) is the mini card box; a collapsed pane has no card
-   and measures header-only. */
 .pane[data-pane="player"]:not([data-collapsed="true"]):has(.mini-row) .player-full {
   display: none;
 }
@@ -3099,15 +2772,6 @@ select:focus-visible,
   margin-block: auto;
   padding: 3px 12px;
 }
-
-/* Narrow player panes fall back to the mini card below COMPACT_W (360).
-   357 px keeps the container query in step with the React gate (w<360 on
-   integer widths, i.e. w<=359; minus the 2 px pane border the content box
-   measures, so 359->357) so no width renders a hidden full with no mini.
-   Same tight padding so the row measures the same. Scoped to expanded: a
-   collapsed pane carries no mini in the DOM, so this never fires there.
-   The :has rule above already hides the full player whenever the React
-   mini is present, so this query is the paint-level fallback. */
 @container (max-width: 357px) {
   .pane[data-pane="player"]:not([data-collapsed="true"]) .player-full {
     display: none;
@@ -3119,12 +2783,6 @@ select:focus-visible,
     padding: 3px 12px;
   }
 }
-
-/* Tightest mini widths (280-330): shave the transport boxes and gaps so
-   six controls (shuffle/prev/play/next/repeat + closed volume icon)
-   still fit with zero spill. Title/artist ellipsis absorbs the rest;
-   the row stays within 72 px. The open slider narrows to 48 px here so
-   the expanded cluster squeezes meta instead of spilling. */
 @container (max-width: 330px) {
   .pane[data-pane="player"]:not([data-collapsed="true"]) .mini-row {
     gap: 6px;
@@ -3149,8 +2807,6 @@ select:focus-visible,
     width: 48px;
   }
 }
-
-/* Single library-section control at all widths: the select drives lib tabs. */
 .browse-tab-select {
   display: block;
   max-width: 100%;
@@ -3162,17 +2818,10 @@ select:focus-visible,
   font-size: 12px;
   font-weight: 600;
 }
-
-/* Long lists skip off-screen rendering so a 300 px browse pane scrolls
-   without jank. The virtualized queue keeps its explicit height; this
-   only skips paint, never layout. */
 .queue {
   content-visibility: auto;
   contain-intrinsic-size: auto 320px;
 }
-
-/* Queue-context skeleton: holds the context row while the name resolves
-   instead of hiding the button and jumping the pane. Reuses .skel. */
 .queue-context-skel {
   height: 32px;
   margin: 6px 0 2px;
@@ -3182,8 +2831,6 @@ select:focus-visible,
   opacity: 0.38;
   cursor: default;
 }
-
-/* Pressed feedback inside the motion budget: instant scale, no new transition. */
 .tbtn:active, .icon-btn:active, .chip:active {
   transform: scale(0.96);
 }
@@ -3191,14 +2838,6 @@ select:focus-visible,
 .btn:active, .play-disc:active {
   transform: scale(0.97);
 }
-
-/* ---------- Track A: responsive tiers (400x300 → 1280x800, uiScale 0.85–1.30) ----------
-   Compact tiers shed secondary chrome before titles clip. No new motion is
-   added (transform/opacity only elsewhere), and the reduced-motion block
-   above still applies. Compact floors mirror COMPACT_PANE_MIN in
-   src/lib/layout.ts — keep the two in sync. */
-
-/* Tight tier: secondary metadata goes before titles clip. */
 @container (max-width: 480px) {
   .album-full {
     display: none;
@@ -3210,9 +2849,6 @@ select:focus-visible,
     font-size: 10px;
   }
 }
-
-/* Compact tier: cover art first, then secondary metadata. Title, artist,
-   and transport stay reachable. */
 @container (max-width: 360px) {
   .detail-head img,
   .browse-thumb {
@@ -3231,10 +2867,6 @@ select:focus-visible,
     font-size: 12px;
   }
 }
-
-/* Height compactness comes from JS (data-compact): container queries
-   cannot test height. Same shedding as the 360 px width tier, scoped to
-   the browse pane whose cover/metadata dominate short boxes. */
 .pane[data-compact="true"] {
   min-width: 200px;
   min-height: 120px;
@@ -3269,8 +2901,6 @@ select:focus-visible,
   min-width: 220px;
   min-height: 140px;
 }
-
-/* Collapse stays header-only: the compact floors never apply when collapsed. */
 .pane[data-pane][data-collapsed="true"][data-compact="true"] {
   min-height: 0;
 }
@@ -3307,10 +2937,6 @@ select:focus-visible,
 .pane[data-compact="true"] .search-wrap {
   margin-bottom: 6px;
 }
-
-/* Short stages (JS: effective height under 420 px): slim the chrome,
-   shrink the art, hide the volume row. Transport, title, artist,
-   and the progress bar stay. */
 .stage-short .pane-handle {
   padding: 6px 12px 0;
   min-height: 22px;
@@ -3327,9 +2953,6 @@ select:focus-visible,
 .stage-short .empty-icon {
   display: none;
 }
-
-/* Narrow stages (JS: effective width under 480 px): keep the edit slider
-   and the library select from eating their rows. */
 .stage-narrow .pane-op {
   width: 60px;
 }
@@ -3337,10 +2960,6 @@ select:focus-visible,
 .stage-narrow .browse-tab-select {
   max-width: 46vw;
 }
-
-/* One scroller per pane. The queue owns a virtualized viewport, so its
-   pane body is a flex column with no scroll of its own; every other pane
-   scrolls the body while inner lists fill without nesting. */
 .pane[data-pane="queue"] .pane-body {
   display: flex;
   flex-direction: column;
@@ -3360,24 +2979,10 @@ select:focus-visible,
   padding-inline: var(--pad-pane);
 }
 
-/* Queue/browse scroll parity (2.5.6): the virtualized viewport spans the
-   same scrollport as the browse pane body — full-bleed horizontally like
-   the sticky headers (negative inline margins cancel the body pad, the
-   inner inline padding puts rows back). Rows keep their exact position and
-   width; only the scrollbar moves out to the pane edge, thin and tinted
-   like browse via the 5px rules above. Block padding stays on the body
-   (same var), so nothing overflows the body's padding box and the
-   no-spill invariant holds. No TSX change: virtualization, the 120 floor,
-   and mini contracts are untouched. */
-
 .queue-scroll:focus-visible {
   outline: 2px solid #0a84ff;
   outline-offset: -2px;
 }
-
-/* Search input pins while the list scrolls; in the search view the tab
-   row stands down so the two stuck bars never overlap. :has is
-   progressive enhancement: without it the tabs stay sticky as before. */
 .search-wrap {
   position: sticky;
   top: calc(var(--pad-pane) * -1);
@@ -3392,14 +2997,6 @@ select:focus-visible,
   margin-inline: 0;
   padding: 2px 0 0;
 }
-
-/* Dock, toasts, and hint (Track A3). Wide defaults are untouched; below
-   the narrow/short cutoffs the dock leaves fixed-top for a bottom icon
-   row, and toasts/hint split to opposite corners above it so the three
-   never cover each other or the transport. Narrow/short also pins the
-   dock: notch autohide is off there (JS gate forces the dock branch) and
-   this display:none is the CSS backstop so a stale notch can never cover
-   the transport or strand the toolbar. */
 .app[data-narrow="true"] .dock,
 .app[data-short="true"] .dock {
   top: auto;
@@ -3472,19 +3069,6 @@ select:focus-visible,
   white-space: normal;
 }
 
-/* ---------- Track Scaling: full-player growth tiers (2.5.2) ----------
-   Reading: the existing overlay player for streamers, Apple-solid quiet
-   surfaces, redesign-preserve (match density, grow proportionally).
-   The default 340 px pane capped art at 148 px and type at 15 px, so a
-   resized-big pane kept a tiny island. Narrow compact is untouched: the
-   mini card only renders <=280 px / <160 px tall (App gate + container
-   query above), every growth tier below fires at >=480 px container
-   width, and the fluid floors match today's sizes (title 15, artist 12,
-   device/times 11 at 340 px) so default and narrow panes are unchanged.
-   No new motion is added (sizes only), so the prefers-reduced-motion
-   block above needs no carve-out; the hover marquee measures overflow
-   at runtime and survives larger type. */
-
 .player-full {
   min-width: 0;
   max-width: 100%;
@@ -3494,9 +3078,6 @@ select:focus-visible,
   min-width: 0;
   overflow: hidden;
 }
-
-/* Fluid type: px fallback first for engines without cqw, then the clamp.
-   Floors equal today's sizes at the default 340 px pane; caps lift wide. */
 .player-full .track-title {
   font-size: 15px;
   font-size: clamp(14px, 4cqw + 1px, 28px);
@@ -3512,13 +3093,6 @@ select:focus-visible,
   font-size: 11px;
   font-size: clamp(11px, 2.8cqw + 1.5px, 15px);
 }
-
-/* Spill safety (no wrap on the transport row): the overlay row is
-   absolutely positioned inside the art box, so it never expands scroll
-   width — wrapping would only break the shared flex baseline the
-   transport tests pin (centers within 1 px). The volume row may wrap
-   instead of overflowing; harmless at narrow widths where nothing
-   overflows, so no wrap triggers there. */
 .player-full .volume-row {
   flex-wrap: wrap;
   row-gap: 6px;
@@ -3528,13 +3102,6 @@ select:focus-visible,
   flex: 1 1 120px;
   min-width: 96px;
 }
-
-/* Growth tiers, scoped to the full player so the mini card never sees
-   them. Art lifts from min(52%,148px) through 260/340/440 caps;
-   transport, like-check, slider, bar, and rhythm grow with it.
-   Thresholds sit 2 px under the nominal pane widths because container
-   units measure the pane content box (480/640/800 px panes carry a
-   1 px border per side). */
 @container (min-width: 478px) {
   .art-top.art-compact {
     width: min(56%, 260px);
@@ -3650,11 +3217,6 @@ select:focus-visible,
     height: 22px;
   }
 }
-
-/* ---------- profile range menu (Batch 2, Arm A list-dense) ----------
-   Token-only surfaces; motion is opacity at the theme duration, no
-   keyframes. The list floats over the pane body; pane paint stays
-   inside the radius. */
 .range-menu {
   position: relative;
   display: flex;
@@ -3720,12 +3282,6 @@ select:focus-visible,
 .range-listbox [role="option"][aria-selected="true"] {
   font-weight: 600;
 }
-
-/* Listening clocks: two 24-wedge radial coxcombs (streams + minutes).
-   Static SVG, token colors only; motion is an opacity-only hover/focus
-   transition (no keyframes). The charts paint no background so the
-   transparent-root + clipped-halo invariants hold in every theme and
-   on glass; the tooltip reuses the surface-2 halo treatment. */
 .listening-clocks {
   display: grid;
   grid-template-columns: 1fr 1fr;

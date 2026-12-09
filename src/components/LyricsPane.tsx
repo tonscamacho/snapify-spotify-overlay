@@ -38,13 +38,9 @@ export default function LyricsPane(p: Props) {
   const synced = p.lyrics.kind === "ready" && p.lyrics.data.synced;
   const active = synced ? activeCueIndex(cues, p.positionMs) : -1;
 
-  // Window to ~61 rows around the active cue so a long track stops
-  // rebuilding every word span on each 500 ms tick.
   const lo = active < 0 ? 0 : Math.max(0, active - 30);
   const hi = active < 0 ? 60 : active + 31;
 
-  // Romaji where available: pure kana map, no network. Computed for the
-  // visible window only.
   const romaji = useMemo(() => {
     const m: Record<number, string> = {};
     for (let i = lo; i < Math.min(hi, cues.length); i++) {
@@ -54,10 +50,6 @@ export default function LyricsPane(p: Props) {
     return m;
   }, [cues, lo, hi]);
 
-  // Translation covers every visible line in one bounded batch, not just
-  // the active line. One AbortController per run: a track or language
-  // change aborts in-flight requests so no stale line ever lands under a
-  // new track (aborted items resolve null without poisoning the cache).
   const [trans, setTrans] = useState<Record<number, string>>({});
   useEffect(() => {
     if (
@@ -180,8 +172,6 @@ export default function LyricsPane(p: Props) {
           const blank = c.text === "";
           const karaoke = p.wordKaraoke && isActive && !blank;
           const end = cues[i + 1]?.t ?? c.t + 4000;
-          // True word timing wins when the provider ships it; otherwise
-          // the long-standing linear interpolation across the line.
           const timedWords = karaoke && c.words && c.words.length > 0 ? c.words : null;
           const wActive = timedWords ? activeWordIndex(timedWords, p.positionMs) : -1;
           const frac =

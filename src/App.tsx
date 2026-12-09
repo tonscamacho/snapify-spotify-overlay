@@ -119,10 +119,6 @@ const EMPTY_SNAP: PlayerSnapshot = {
 };
 
 const PRESET_ORDER = ["minimal", "full", "lyrics", "spotlight"];
-// Boot credential backoff: the OS keyring can be locked/busy for seconds at
-// autostart (--minimized), and the network may be down. get_fresh_token
-// failures that are not session-dead retry across ~11 s before giving up;
-// a revoked refresh (isSessionDead) still gates on the first failure.
 const BOOT_FRESH_TOKEN_BACKOFF_MS = [300, 700, 1500, 3000, 6000];
 const PANE_TYPES: PaneType[] = ["player", "lyrics", "queue", "visualizer", "browse", "profile"];
 type Handle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
@@ -148,13 +144,8 @@ const HANDLE_LABELS: Record<Handle, string> = {
   sw: "bottom left corner",
 };
 
-/** Arrow-key nudge step for keyboard move/resize, in logical px. */
 const KB_STEP = 8;
 
-/** Transport runner options. `transport` selects the per-action
- *  single-flight slot; unslotted writes (volume/shuffle/repeat/browse)
- *  fire at once. `transferMove` marks device moves so a press that lands
- *  mid-transfer parks until the move settles (its target is stale). */
 type TransportKind = "play" | "pause" | "next" | "prev" | "seek" | "other";
 interface RunOpts {
   after?: () => void;
@@ -166,13 +157,9 @@ interface RunOpts {
   transferMove?: boolean;
 }
 
-/** Targeted fast re-fetch after transport (Track B): one fetch near 400 ms,
- *  one confirm near 1.5 s. The existing slow poll stays as fallback. */
 const FAST_REFETCH_MS = 400;
 const CONFIRM_REFETCH_MS = 1500;
 
-/** Focused pane for keyboard geometry: the pane holding DOM focus, else
- *  the topmost visible pane so Alt+Arrows always has a target. */
 function resolveKeyboardPane(panes: PaneState[]): PaneState | null {
   const vis = panes.filter((p) => p.visible);
   if (vis.length === 0) return null;
@@ -183,8 +170,6 @@ function resolveKeyboardPane(panes: PaneState[]): PaneState | null {
   return vis.reduce((a, b) => (b.z > a.z ? b : a));
 }
 
-/** Display name for a queue context. One lookup per context, silent on
- *  failure so a throttled name never breaks the queue itself. */
 async function resolveQueueContextName(
   kind: QueueContext["kind"],
   id: string,
@@ -219,34 +204,19 @@ export default function App() {
   const [queueContext, setQueueContext] = useState<QueueContext | null>(null);
   const [lyrics, setLyrics] = useState<LyricsState>({ kind: "idle" });
   const [browse, setBrowse] = useState<BrowseState>(initialBrowse);
-  // Per-action busy flags (Track B): a slow next disables only next, never
-  // play/pause/previous. Play and pause share one flag as two faces of the
-  // same toggle. Seek and unslotted writes never gate input.
   const [busyPrev, setBusyPrev] = useState(false);
   const [busyPlayPause, setBusyPlayPause] = useState(false);
   const [busyNext, setBusyNext] = useState(false);
-  // Cloud-confirm pending mark (Track B): set on press, cleared on confirm
-  // or rollback. Display only; never gates input.
   const [pendingAction, setPendingAction] = useState<"play" | "pause" | "next" | "prev" | null>(null);
 
   const [layout, setLayout] = useState<PaneState[]>([]);
   const [preset, setPreset] = useState("full");
-  // PR8 scenes: the active scene name. The full v4 doc (one slot per
-  // scene) lives in docRef so every persist writes the active slot
-  // through; layout/preset state always mirror the active scene.
   const [scene, setScene] = useState<SceneName>("game");
   const docRef = useRef<SceneLayout | null>(null);
   const sceneRef = useRef<SceneName>("game");
-  // Streaming-safe settings (snapify-stream key, never scene geometry).
   const [stream, setStream] = useState<StreamSettings>(() => loadStreamSettings());
-  // True once a pause outlasts STREAM_HIDE_DELAY_MS; resume clears it.
   const [streamHidden, setStreamHidden] = useState(false);
-  // Bounded layout-undo stack (cap LAYOUT_UNDO_DEPTH). Snapshots are pushed
-  // before geometry-changing ops; Ctrl+Z while editing pops the last.
   const [undoStack, setUndoStack] = useState<LayoutUndoEntry[]>([]);
-  // Preset preview: selecting a preset in Settings only repaints. The
-  // pre-preview arrangement waits in previewBaseRef until Apply persists it
-  // or Revert (or closing Settings) restores it.
   const [previewing, setPreviewing] = useState(false);
   const [coachDismissed, setCoachDismissed] = useState(() => {
     try {
@@ -269,12 +239,7 @@ export default function App() {
       return false;
     }
   });
-  // Notch autohide (snapify-notch-hover key, default on): while editing the
-  // full dock hides behind a top-center notch until the cursor reaches the
-  // top edge. Off keeps the dock pinned while editing.
   const [notchHover, setNotchHover] = useState(() => loadNotchHover());
-  // True while the collapsed notch is expanded to the full dock. Only
-  // meaningful while editing with notchHover on; forced false otherwise.
   const [notchRevealed, setNotchRevealed] = useState(false);
   const [visible, setVisible] = useState(true);
   const [toasts, setToasts] = useState<Array<{ id: number; kind: "success" | "info" | "error"; text: string }>>([]);
@@ -294,10 +259,6 @@ export default function App() {
       return 1;
     }
   });
-  // Live viewport (CSS px) for the JS stage tiers. Container queries size
-  // panes by width, but height tiers and the uiScale-aware narrow/short
-  // cutoffs need the window size at render time; the resize listener below
-  // keeps this fresh so stage-short/stage-narrow never go stale.
   const [viewport, setViewport] = useState(() => ({
     w: typeof window !== "undefined" ? window.innerWidth : 1280,
     h: typeof window !== "undefined" ? window.innerHeight : 800,
@@ -337,9 +298,6 @@ export default function App() {
       return false;
     }
   });
-  // Profile stats range (snapify-profile-range key, owned by lib/profile):
-  // lifted to the shell so the pane stays presentational and the choice
-  // persists across restarts like the other display prefs above.
   const [profileRange, setProfileRange] = useState<ProfileRange>(() => loadProfileRange());
   const profileRangeCb = useCallback((r: ProfileRange) => {
     setProfileRange(r);
@@ -376,9 +334,6 @@ export default function App() {
       return "rounded";
     }
   });
-  // Custom overlay background (2.5.4): "" = theme default, otherwise a
-  // normalized #rrggbb. Parsed at the boundary so invalid stored values
-  // coerce to "" and never reach render/persist.
   const [overlayColor, setOverlayColorState] = useState<OverlayColor>(() => {
     try {
       return parseOverlayColor(localStorage.getItem(OVERLAY_COLOR_KEY));
@@ -398,36 +353,22 @@ export default function App() {
   const [autostart, setAutostart] = useState(false);
   const [keybinds, setKeybinds] = useState<KeybindMap>({ ...DEFAULT_KEYBINDS });
   const keybindsRef = useRef<KeybindMap>({ ...DEFAULT_KEYBINDS });
-  // Busy/conflicting global registrations from Rust startup, shown per-row
-  // in Settings. Empty when every chord grabbed cleanly.
   const [keybindStartup, setKeybindStartup] = useState<string[]>([]);
   const [appVersion, setAppVersion] = useState("");
   const [update, setUpdate] = useState<UpdateStatus>({ kind: "idle" });
   const updateRef = useRef<Update | null>(null);
-  // Synchronous re-entry guard: state updates do not propagate before the
-  // next click, so rapid double-clicks would otherwise fire twice.
   const updateBusyRef = useRef(false);
 
   const trackIdRef = useRef<string | null>(null);
   const snapRef = useRef<PlayerSnapshot>(EMPTY_SNAP);
   const uiScaleRef = useRef(uiScale);
-  // Local history mirror for the poll sync hook. `syncAppendWithIndex`
-  // keeps it idempotent on uri@playedAt via an O(1) index set (no full
-  // clone+scan per 5s poll); only appended rows hit append_listen_cmd.
-  // The full Rust store stays normalized (tracks + compact plays) and
-  // the pane pages (100/page) so no cap evicts lifetime truth.
   const historyStoreRef = useRef(emptyStore());
   const historyIndexRef = useRef<Set<string>>(new Set());
-  // Track-start anchor per uri: first-seen wall time plus the quantized
-  // start estimate. PlayedAt stays fixed for one play so poll jitter
-  // cannot mint duplicates; heard time gates the append.
   const historyAnchorRef = useRef<{ uri: string; firstSeen: number; playedAt: number } | null>(null);
 
   useEffect(() => {
     snapRef.current = snap;
   }, [snap]);
-  // Rollback snapshot for optimistic transport reads the live queue without
-  // re-subscribing the hoisted callbacks.
   const queueRef = useRef<{ current: QueueItem | null; upcoming: QueueItem[] }>({
     current: null,
     upcoming: [],
@@ -442,9 +383,6 @@ export default function App() {
     uiScaleRef.current = uiScale;
   }, [uiScale]);
 
-  // UI scale persists like the other display prefs (density/surface): the
-  // zoom wrapper repaints on state, and the uiScale effect below re-clamps
-  // geometry into the shrunken effective stage.
   const handleUiScale = useCallback((v: number) => {
     const next = clampUiScale(v);
     setUiScale(next);
@@ -458,7 +396,6 @@ export default function App() {
     if (settingsTimer.current) window.clearTimeout(settingsTimer.current);
   }, []);
 
-  // Opening cancels a pending close so a fast close-reopen keeps the modal.
   useEffect(() => {
     if (settingsOpen) {
       if (settingsTimer.current) window.clearTimeout(settingsTimer.current);
@@ -477,28 +414,18 @@ export default function App() {
     origH: number;
   } | null>(null);
   const guidesTimer = useRef(0);
-  // Keyboard-burst coalescing: the first Alt+Arrow snapshots for undo,
-  // repeats within a second share that step so a held key stays one Ctrl+Z.
   const kbBurstRef = useRef(false);
   const kbBurstTimer = useRef(0);
-  // Pre-mute level for the mute toggle; unmute restores it.
   const mutePrevRef = useRef<number | null>(null);
-  // Resize-handle keyboard engagement: one undo snapshot per focus visit,
-  // like one snapshot per pointer grab.
   const handleUndoElRef = useRef<unknown>(null);
 
   const persist = useCallback((panes: PaneState[], name: string) => {
-    // Scene-aware persist: the active slot follows layout/preset state,
-    // the other two scenes ride along untouched in the v4 doc.
     const base = docRef.current ?? defaultSceneLayout();
     const next = setActiveSlot({ ...base, activeScene: sceneRef.current }, panes, name);
     docRef.current = next;
     saveSceneLayout(next);
   }, []);
 
-  // Synchronous mirrors so geometry callbacks and the global key listener
-  // read the live arrangement without re-subscribing. Refs update in the
-  // same effects block as their state below.
   const layoutRef = useRef<PaneState[]>([]);
   const presetRef = useRef("full");
   const undoRef = useRef<LayoutUndoEntry[]>([]);
@@ -513,8 +440,6 @@ export default function App() {
     undoRef.current = undoStack;
   }, [undoStack]);
 
-  /** Snapshot the current arrangement onto the bounded undo stack. Call
-   *  before a geometry-changing op, never after. */
   const pushUndoSnapshot = useCallback(() => {
     const snap: LayoutUndoEntry = {
       panes: clonePanes(layoutRef.current),
@@ -523,7 +448,6 @@ export default function App() {
     setUndoStack((prev) => pushLayoutUndo(prev, snap));
   }, []);
 
-  /** Restore the last undo entry and persist it. No-op on an empty stack. */
   const undoLayout = useCallback(() => {
     const stack = undoRef.current;
     if (stack.length === 0) return;
@@ -548,14 +472,12 @@ export default function App() {
     undoLayoutRef.current = undoLayout;
   }, [undoLayout]);
 
-  /** Show snap guides briefly for keyboard geometry ops (no pointer-up). */
   const flashGuides = useCallback((v: number[], h: number[]) => {
     setGuides({ v, h });
     if (guidesTimer.current) window.clearTimeout(guidesTimer.current);
     guidesTimer.current = window.setTimeout(() => setGuides({ v: [], h: [] }), 600);
   }, []);
 
-  /** Snapshot once per keyboard burst; repeats within a second coalesce. */
   const pushUndoBurst = useCallback(() => {
     if (!kbBurstRef.current) {
       kbBurstRef.current = true;
@@ -567,8 +489,6 @@ export default function App() {
     }, 1000);
   }, [pushUndoSnapshot]);
 
-  /** Keyboard move/resize of the focused pane. Same snap, clamp, persist,
-   *  and undo path as a pointer drag, anchored top-left for resize. */
   const keyboardGeometry = useCallback(
     (kind: "move" | "resize", key: string) => {
       const panes = layoutRef.current.map((x) => ({ ...x }));
@@ -598,7 +518,6 @@ export default function App() {
         const s = snapMove(m, panes, areaW, areaH);
         m.x = s.x;
         m.y = s.y;
-        // Snap only catches within its threshold; pin fully inside like a drag.
         m.x = Math.min(m.x, Math.max(0, Math.round(areaW - m.w)));
         m.y = Math.min(m.y, Math.max(0, Math.round(areaH - m.h)));
         const pinned = clampPaneToArea(m, areaW, areaH);
@@ -663,7 +582,6 @@ export default function App() {
 
   const pushToast = useCallback((kind: "success" | "info" | "error", text: string) => {
     const id = Date.now() + Math.random();
-    // Render shows only the newest note, so replacing keeps an older timer from clearing the fresh one.
     setToasts([{ id, kind, text }]);
     window.setTimeout(() => {
       setToasts((t) => t.filter((x) => x.id !== id));
@@ -671,8 +589,6 @@ export default function App() {
   }, []);
 
   const closeSettings = useCallback(() => {
-    // Closing without Apply abandons the preview: the preview never
-    // persisted, so restoring the base snapshot is a pure state switch.
     const base = previewBaseRef.current;
     previewBaseRef.current = null;
     if (base) {
@@ -692,32 +608,19 @@ export default function App() {
     setSettingsClosing(false);
   }, []);
 
-  // Visibility truth lives in Rust: dock, settings, tray, and the global
-  // hotkey all funnel through `toggle_visibility`, which flips the window
-  // and emits `overlay-visibility-changed` (handled above). The frontend
-  // never calls win.hide()/show() directly, so the paths cannot drift.
   const toggleVisibility = useCallback(() => {
     void invoke("toggle_visibility").catch(() => {
-      // Web / mocked runs have no Rust side: stay on the current state and
-      // let the visibility event (or a retry) settle the truth.
     });
   }, []);
 
   const flashErr = useCallback(
     (m: string) => {
-      // The toast is the single note, so no mirror state can drift or render twice.
       pushToast("error", m);
     },
     [pushToast],
   );
 
-  // Throttled UX: stale content stays on screen; the live region hears one
-  // degrade note and one recovery note per episode, never per retry.
-  // All throttle routing goes through the typed helper in lib/spotify
-  // (parsed Retry-After + quota vs rate kind); no local string matching.
   const degradedRef = useRef(false);
-  // Render mirror of the throttle episode so panes can pin degraded UI
-  // (queue keep-10 fallback, capped notice) until recovery.
   const [degradedUi, setDegradedUi] = useState(false);
   const isThrottledMsg = (m: unknown) => toThrottleError(m) !== null;
   const noteDegraded = useCallback(
@@ -748,11 +651,6 @@ export default function App() {
     },
     [flashErr, noteDegraded],
   );
-  // The login gate shares the main window: while logged out the window
-  // drops always-on-top so it never pins itself over the game, and a
-  // window hidden before auth comes back once the session lands. Called
-  // only from auth resolutions (boot, auth-changed), never from mode
-  // toggles, so edit/interact flips cannot re-show a hidden window.
   const syncLoginWindow = useCallback((loggedInNow: boolean) => {
     void invoke("set_login_window", { loggedOut: !loggedInNow }).catch(() => {});
     if (loggedInNow) {
@@ -772,9 +670,6 @@ export default function App() {
   }, []);
 
   const fetchPlayer = useCallback(async (expectedSeq?: number) => {
-    // Track B: confirm fetches pass the transport id taken at press time.
-    // A stale confirm (a newer press already landed) applies nothing, so a
-    // slow cloud response never overwrites newer optimistic state.
     const seq = expectedSeq ?? snapSeq.current;
     try {
       const raw = await invoke<unknown>("get_player");
@@ -782,13 +677,6 @@ export default function App() {
       const parsed = parsePlayer(raw);
       setSnap(parsed);
       noteRecovered();
-      // History sync hook (Batch 2): one poll-observed listen per play.
-      // The anchor fixes playedAt at first sight (quantized to the
-      // second) so per-poll fetchedAt/progress jitter cannot mint a new
-      // row every 5 s. Heard time (max of reported progress and wall
-      // elapsed since first sight) must reach ~30 s before anything is
-      // appended; msPlayed reports heard time, never the full duration
-      // up front. Best-effort only.
       try {
         const t = parsed.track;
         if (!t || t.uri === "" || t.id === "") {
@@ -819,8 +707,6 @@ export default function App() {
               skipped: false,
               source: "api" as const,
             };
-            // O(1)-ish poll: probe the index set, prepend without a full
-            // scan+sort; the set is seeded lazily on first append.
             if (historyIndexRef.current.size === 0 && historyStoreRef.current.plays.length > 0) {
               historyIndexRef.current = buildHistoryIndex(historyStoreRef.current.plays);
             }
@@ -832,7 +718,6 @@ export default function App() {
           }
         }
       } catch {
-        // History never breaks the player poll.
       }
       return true;
     } catch (e) {
@@ -851,8 +736,6 @@ export default function App() {
     const seq = ++queueContextSeq.current;
     try {
       const q = await api.queue();
-      // Degraded fallback: while throttled, pin to the first 10 instead of
-      // swapping in a long list the endpoint may have truncated mid-page.
       const upcoming = degradedRef.current ? q.upcoming.slice(0, 10) : q.upcoming;
       setQueue({ current: q.current, upcoming });
       const c = q.context;
@@ -876,14 +759,11 @@ export default function App() {
         setQueueContext({ ...c, name: null });
       }
     } catch (e) {
-      // A throttled queue read degrades instead of dropping: one note per
-      // episode, and the visible list pins to the first 10.
       const m = e instanceof Error ? e.message : String(e);
       if (toThrottleError(m)) {
         noteDegraded(m);
         setQueue((prev) => ({ current: prev.current, upcoming: prev.upcoming.slice(0, 10) }));
       }
-      // Otherwise leave the previous queue in place.
     } finally {
       setQueueLoading(false);
     }
@@ -893,7 +773,6 @@ export default function App() {
     try {
       setDevices(await api.devices());
     } catch {
-      // Leave previous list in place.
     }
   }, []);
 
@@ -916,9 +795,6 @@ export default function App() {
           syncLoginWindow(false);
           setSnap(EMPTY_SNAP);
           setLyrics({ kind: "idle" });
-          // The backend clears dead credentials (keyring + fallback file);
-          // consult the status for the log so a revoked-vs-missing split is
-          // visible without ever exposing token material.
           try {
             const cs = await api.credentialStatus();
             console.info(`snapify: boot session dead; credential stored=${cs?.stored ?? false} location=${cs?.location ?? "unknown"}`);
@@ -984,10 +860,6 @@ export default function App() {
   useEffect(() => {
     const w = window.innerWidth || 1280;
     const hgt = window.innerHeight || 800;
-    // v4 scene doc, with v3/legacy fallback migrated in place. A stored
-    // v3 arrangement loads (seeded into every scene by the migration);
-    // a missing/corrupt entry seeds the first-run doc (game opens the
-    // historic lyrics + player stage, focus/stream start factory-fresh).
     const doc = loadSceneLayout() ?? defaultSceneLayoutFor(w, hgt);
     docRef.current = doc;
     sceneRef.current = doc.activeScene;
@@ -999,11 +871,6 @@ export default function App() {
       hgt,
       uiScaleRef.current,
     );
-    // Live-width dock clearance (resolution matrix): the load-time 1920-ref
-    // heal leaves probes under the live centered dock on any other width
-    // (1500,24 is legal at 1920 but under the dock at 2560/3440/3840, and a
-    // clamped 1006,24 is under it at 1366). Clamp-then-heal with the live
-    // width moves those to y96; the trailing clamp keeps deoverlap inside.
     const healed = healPanesForDockForWidth(clamped.panes, w, uiScaleRef.current);
     const final = clampLayoutToArea(
       { version: 3, preset: slot.preset, panes: healed },
@@ -1013,7 +880,6 @@ export default function App() {
     );
     setLayout(final.panes);
     setPreset(slot.preset);
-    // Always re-save: clamps stick, and v3-sourced docs upgrade to v4.
     persist(final.panes, slot.preset);
     invoke<boolean>("autostart_state").then(setAutostart).catch(() => {});
     invoke<unknown>("get_keybinds")
@@ -1023,7 +889,6 @@ export default function App() {
         setKeybinds(next);
       })
       .catch(() => {});
-    // Busy/conflicting globals from Rust startup (mock returns null: ignore).
     invoke<unknown>("keybind_startup_errors")
       .then((v) => {
         if (Array.isArray(v)) setKeybindStartup(v.map(String));
@@ -1041,36 +906,21 @@ export default function App() {
     };
   }, [restoreSession, flashErr, persist]);
 
-  // Player poll while logged in: 5 s playing, 20 s paused, 30 s with no
-  // device. Skipped while hidden; visibilitychange refetches on return.
-  // Progress interpolates locally between polls from snap.progressMs.
   const snapSeq = useRef(0);
-  // Per-action single-flight gates (Track B): play+pause share "playPause",
-  // next/prev/seek each fly alone. Same-slot repeats park as trailing
-  // (latest wins); different slots run concurrently.
   const gateRef = useRef<ActionGate | null>(null);
   if (!gateRef.current) gateRef.current = new ActionGate();
-  // Live handle for trailing/parked retries: trailing thunks fire through
-  // the newest `run` without a callback cycle.
   const runRef = useRef<(fn: () => Promise<unknown>, opts?: RunOpts) => Promise<void>>(() =>
     Promise.resolve(),
   );
-  // Rollback snapshot for the latest optimistic press (Track B).
   const rollbackRef = useRef<{
     seq: number;
     snap: PlayerSnapshot;
     queue: { current: QueueItem | null; upcoming: QueueItem[] };
   } | null>(null);
-  // Device moves serialize against transport (Track B): a press landing
-  // mid-transfer parks until the move settles, with one toast per episode.
   const transferInflightRef = useRef(false);
   const postTransferRef = useRef<(() => void) | null>(null);
   const postTransferToastedRef = useRef(false);
-  // Confirm-fetch timers for the fast re-fetch pair (Track B). Cleared on
-  // the next transport and on unmount; stale timers no-op via snapSeq.
   const confirmTimers = useRef<number[]>([]);
-  // PR3 pending write queue: throttled writes park here, coalesced by key,
-  // and flush once on cooldown end. Count drives the queued chip.
   const pendingQueueRef = useRef<PendingQueue | null>(null);
   if (!pendingQueueRef.current) pendingQueueRef.current = new PendingQueue();
   const [pendingCount, setPendingCount] = useState(0);
@@ -1103,11 +953,6 @@ export default function App() {
     return () => window.clearInterval(t);
   }, [loggedIn, snap.isPlaying]);
 
-  // Streaming-safe auto-hide (PR8): when enabled and playback is paused,
-  // the stage hides (or dims per setting) STREAM_HIDE_DELAY_MS after the
-  // pause so a stream's window capture stops showing a stale frame.
-  // Resume restores instantly. CSS-only via data-stream on .app; the Rust
-  // visibility truth (toggle_visibility) is never touched.
   useEffect(() => {
     if (!stream.hideOnPause || !loggedIn || snap.isPlaying) {
       setStreamHidden(false);
@@ -1121,8 +966,6 @@ export default function App() {
     queueVisibleRef.current = layout.some((p) => p.type === "queue" && p.visible);
   }, [layout]);
 
-  // Track change drives lyrics always, queue only when the queue pane is
-  // live. Lyrics fetch is non-Spotify and stays as-is.
   useEffect(() => {
     const id = snap.track?.id ?? null;
     if (id !== trackIdRef.current) {
@@ -1136,22 +979,6 @@ export default function App() {
     }
   }, [snap.track, fetchLyrics, fetchQueue]);
 
-  // Passive display mode stays visible on top but passes every mouse event
-  // to the game or window below. Interactive mode takes input only on real
-  // UI (panes, dock, dialog, toasts): the Rust poller keeps every other
-  // pixel click-through by comparing the global cursor against reported
-  // rects, so the game keeps focus and keeps moving on empty space.
-  // Visibility (true hide/show) is a separate global action that hides the
-  // window entirely.
-  // Hit regions follow the visible UI so empty stage pixels stay
-  // click-through even while interactive. Dirty-rect diffing lives in
-  // overlay.ts (unchanged rects skip the invoke); this scheduler adds the
-  // rate bound: at most one report per 120 ms no matter how fast layout,
-  // toasts, or observers churn, so a drag can never exceed ~8/s. The Rust
-  // applied-signature dedupe is only a backstop. The ResizeObserver catches
-  // element-size changes (toast growth, uiScale zoom reflow) that never
-  // touch layout state; window resize is covered the same way. Mode flips
-  // bypass this debounce via reportOverlayMode's synchronous flush.
   const regionTimer = useRef(0);
   const scheduleRegionReport = useCallback(() => {
     if (regionTimer.current) window.clearTimeout(regionTimer.current);
@@ -1163,11 +990,6 @@ export default function App() {
 
   useEffect(() => {
     const passive = loggedIn && !interactive && !editing && !settingsOpen;
-    // Sequenced flush: reportOverlayMode bumps the epoch and sends mode
-    // first, then regions immediately (no 120 ms gap). Drop any pending
-    // debounced churn report — it was scheduled against pre-flip rects and
-    // the synchronous flush supersedes it; later churn re-schedules fresh.
-    // Reading the epoch keeps the sequencing dependency explicit.
     void currentOverlayEpoch();
     if (regionTimer.current) {
       window.clearTimeout(regionTimer.current);
@@ -1188,22 +1010,12 @@ export default function App() {
     scheduleRegionReport();
   }, [layout, preset, interactive, editing, settingsOpen, toasts, loggedIn, uiScale, visible, notchHover, notchRevealed, scheduleRegionReport]);
 
-  // Runtime twin of the boot clamp. An OS shrink after boot (game
-  // resolution switch, un-maximize/restore, monitor hop — the windowed-game
-  // case) otherwise strands panes off-screen where no drag can reach them,
-  // so the overlay behaves as if the screen were smaller than it is.
-  // Debounced to the resize settle so a live resize pays a single undo
-  // step; interior panes are untouched because the clamp is identity inside.
   const resizeClampTimer = useRef(0);
   const queueResizeClamp = useCallback(() => {
     if (resizeClampTimer.current) window.clearTimeout(resizeClampTimer.current);
     resizeClampTimer.current = window.setTimeout(() => {
       resizeClampTimer.current = 0;
-      // A live drag owns geometry mid-gesture and already pins to the live
-      // area; never fight it.
       if (dragRef.current) return;
-      // Previewing never persists: a resize mid-preview must not commit the
-      // preview arrangement (the preset tests pin this).
       if (previewBaseRef.current) return;
       const k = uiScaleRef.current || 1;
       const cur = layoutRef.current;
@@ -1220,13 +1032,6 @@ export default function App() {
     }, 250);
   }, [persist, pushUndoSnapshot]);
 
-  // uiScale twin of the resize clamp. Raising uiScale shrinks the effective
-  // stage (CSS px / k) while layout state stays in logical px, so a pane
-  // legal at k=1 strands off-screen at k=1.25 with no resize to trigger the
-  // clamp above. Same debounced path (one undo step, identity inside); the
-  // region flush rides ahead of it so the zoom reflow never waits out the
-  // 250 ms settle plus the 120 ms report debounce. Mount is skipped: the
-  // boot clamp already ran with the persisted k.
   const uiScaleClampFirst = useRef(true);
   useEffect(() => {
     if (uiScaleClampFirst.current) {
@@ -1257,13 +1062,6 @@ export default function App() {
     };
   }, [scheduleRegionReport, queueResizeClamp]);
 
-  // In-app shortcuts. Global chords (play/pause, next, mute, like, seek,
-  // interact, edit, visibility) arrive as Tauri events even while focused, so
-  // they are handled only there to avoid double-firing. This listener keeps
-  // Esc, Alt+Arrow keyboard move/resize, plus the focused-only chords,
-  // matched against the stored keybinds so remaps keep working. Subscribed
-  // once; state flows through refs so layout changes and drags never
-  // re-subscribe.
   const settingsOpenRef = useRef(settingsOpen);
   const editingRef = useRef(editing);
   const interactiveRef = useRef(interactive);
@@ -1279,7 +1077,6 @@ export default function App() {
   }, [interactive]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Bare Esc exits edit first, then settings: one exit rule.
       if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey) {
         if (settingsOpenRef.current) closeSettings();
         else if (editingRef.current) setEditing(false);
@@ -1290,10 +1087,6 @@ export default function App() {
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
         return;
       }
-      // Keyboard move/resize: Alt+Arrows nudges the focused pane (snap,
-      // guides, persist, undo — same path as a drag); Alt+Shift+Arrows
-      // resizes it. Needs an unlocked overlay (edit or interact); a
-      // pass-through window never has focus, so game keys are untouched.
       if (
         e.altKey &&
         !e.ctrlKey &&
@@ -1309,8 +1102,6 @@ export default function App() {
         keyboardGeometryRef.current(e.shiftKey ? "resize" : "move", e.key);
         return;
       }
-      // Layout undo: Ctrl+Z (or Cmd+Z) while editing restores the last
-      // geometry snapshot. Guarded to edit mode so game-time chords pass.
       if (
         editingRef.current &&
         (e.ctrlKey || e.metaKey) &&
@@ -1348,12 +1139,6 @@ export default function App() {
     return () => window.removeEventListener("contextmenu", onContextMenu);
   }, []);
 
-  // Serialized transport: one in-flight slot. A second next/prev while one
-  // is pending is ignored; a seek queues the latest position only. A
-  // trailing fetchPlayer (plus the fast/confirm re-fetch pair) confirms.
-  // PR3: throttled writes park in the pending queue (coalesced by key) and
-  // flush once on cooldown end. The flush runner lives after `run` and is
-  // reached indirectly through this ref to avoid a callback cycle.
   const flushPendingRef = useRef<() => void>(() => {});
   const schedulePendingFlush = useCallback((retryAfterSec: number | null) => {
     if (pendingFlushTimer.current) window.clearTimeout(pendingFlushTimer.current);
@@ -1368,11 +1153,6 @@ export default function App() {
     },
     [],
   );
-  // Shared throttle routing for every write path (Track B): throttled
-  // writes park in the pending queue (coalesced by key) and flush once on
-  // cooldown end; anything else toasts at once. Retries fire through the
-  // live `run` so they re-enter gating, optimistic state, and rollback.
-  // Returns true when the write parked (caller keeps optimistic state).
   const parkOrFlash = useCallback(
     (e: unknown, fn: () => Promise<unknown>, opts?: RunOpts) => {
       const msg = e instanceof Error ? e.message : String(e);
@@ -1396,9 +1176,6 @@ export default function App() {
     },
     [flashErrThrottledAware, noteDegraded, schedulePendingFlush],
   );
-  // One confirm attempt: skipped when superseded or hidden, clears the
-  // pending mark on success. The final attempt clears it regardless so a
-  // failed confirm never leaves a stuck mark; the next poll corrects state.
   const confirmFetch = useCallback(
     async (mySeq: number, isFinal: boolean) => {
       if (mySeq !== snapSeq.current) return;
@@ -1407,16 +1184,11 @@ export default function App() {
         if (mySeq !== snapSeq.current) return;
         if (ok || isFinal) setPendingAction(null);
       } else if (isFinal) {
-        // Hidden windows rely on the visible poll (visibilitychange
-        // re-polls on return); drop the mark instead of going stale.
         if (mySeq === snapSeq.current) setPendingAction(null);
       }
     },
     [fetchPlayer],
   );
-  // Targeted fast re-fetch after transport (Track B): one fetch near
-  // 400 ms, one confirm near 1.5 s. Replaces the previous press — only the
-  // latest pair matters — and the slow poll stays as fallback.
   const scheduleConfirm = useCallback(
     (mySeq: number) => {
       for (const t of confirmTimers.current) window.clearTimeout(t);
@@ -1446,10 +1218,6 @@ export default function App() {
           : kind === "next" || kind === "prev" || kind === "seek"
             ? kind
             : null;
-      // Unslotted writes (volume/shuffle/repeat/browse/transfer bodies):
-      // fire at once, never gated, throttle-aware like before. A transfer
-      // move raises the flag so concurrent presses park (stale target)
-      // instead of racing the device move.
       if (!slot) {
         if (opts?.transferMove) transferInflightRef.current = true;
         try {
@@ -1469,8 +1237,6 @@ export default function App() {
         }
         return;
       }
-      // A press mid-transfer targets a stale device: keep only the latest
-      // and toast once per episode. Everything else coalesces per slot.
       if (transferInflightRef.current) {
         postTransferRef.current = () => {
           void runRef.current(fn, opts);
@@ -1483,27 +1249,17 @@ export default function App() {
       }
       const gate = gateRef.current;
       if (!gate || !gate.enter(slot)) {
-        // Same action already in flight: coalesce to the latest press
-        // (Track B). Kept, not dropped, so no toast.
         gate?.parkTrailing(slot, () => runRef.current(fn, opts));
         return;
       }
       const setSlot = (v: boolean) => {
-        // Seek never shows busy: the bar stays live and no button gates.
         if (slot === "playPause") setBusyPlayPause(v);
         else if (slot === "next") setBusyNext(v);
         else if (slot === "prev") setBusyPrev(v);
       };
       setSlot(true);
-      // Monotonic id (Track B): the optimistic state is tagged, and late
-      // cloud responses plus stale confirms never overwrite newer presses.
-      // Reuses snapSeq so in-flight polls invalidate the same way.
       const mySeq = ++snapSeq.current;
       rollbackRef.current = { seq: mySeq, snap: snapRef.current, queue: queueRef.current };
-      // Optimistic visual first: synchronous setStates land in the same
-      // frame as the press (under 200 ms); the cloud only confirms later.
-      // Next also bumps the visible queue index; previous has no knowable
-      // target, so it shows the pending mark only.
       opts?.optimistic?.();
       if (kind === "next") {
         setQueue((q) => shiftQueueForNext(q));
@@ -1527,11 +1283,8 @@ export default function App() {
             pushToast("info", "No active Spotify device — choose one in Settings.");
           }
         }
-        // Fast re-fetch pair (Track B): ~400 ms fast, ~1.5 s confirm.
         scheduleConfirm(mySeq);
       } catch (e) {
-        // Throttled writes park (optimistic state stays until the flush
-        // confirms); hard failures roll back to the pre-press snapshot.
         const parked = parkOrFlash(e, fn, opts);
         if (!parked && mySeq === snapSeq.current) {
           const rb = rollbackRef.current;
@@ -1560,9 +1313,6 @@ export default function App() {
     runRef.current = run;
   }, [run]);
 
-  // Flush parked writes once on cooldown end. The queue snapshot clears
-  // before firing, so a timer re-fire cannot double-fire; a still-throttled
-  // item re-parks through `run` for the next cooldown.
   const flushPending = useCallback(async () => {
     const q = pendingQueueRef.current;
     if (!q || q.size() === 0) {
@@ -1577,16 +1327,10 @@ export default function App() {
     flushPendingRef.current = flushPending;
   }, [flushPending]);
 
-  // Hoisted pane callbacks: stable across the 2Hz progress tick so memoized
-  // panes skip re-renders. Deps stay on primitives, never the snap object.
   const playCb = useCallback(
     () =>
       void (async () => {
         const seed = (snapRef.current.volume ?? 50) / 100;
-        // Warm shortcut (Track B): a known live device plays at once. The
-        // full ensurePlayer path (SDK load, up to 8 s waitReady, connect,
-        // transfer) runs only when no device is known or the SDK device
-        // went stale since it was remembered.
         let target = snapRef.current.deviceId;
         if (!target && sdkDeviceId && isSdkReady()) target = sdkDeviceId;
         if (!target) {
@@ -1594,9 +1338,6 @@ export default function App() {
           if (target) setSdkDeviceId((cur) => cur ?? target);
         }
         setSdkVolume(seed);
-        // Local fast lane (Track B probe): when the overlay device is the
-        // destination and the SDK is live, resume locally now; the cloud
-        // play below still confirms, so a local miss self-corrects.
         if (target && target === sdkDeviceId && isSdkReady()) {
           void sdkResume().catch(() => {});
         }
@@ -1611,8 +1352,6 @@ export default function App() {
   );
   const pauseCb = useCallback(() => {
     const target = snapRef.current.deviceId ?? sdkDeviceId;
-    // Local fast lane (Track B probe): pause the overlay device at once
-    // when the SDK is live; the cloud pause below still confirms.
     if (target && target === sdkDeviceId && isSdkReady()) {
       void sdkPause().catch(() => {});
     }
@@ -1651,9 +1390,6 @@ export default function App() {
       }),
     [snap.deviceId, sdkDeviceId, run],
   );
-  // Remappable ±10 s seek for the global chords. Interpolates the base like
-  // the progress tick so rapid presses walk forward instead of re-seeking
-  // the last polled position.
   const seekByCb = useCallback(
     (deltaMs: number) => {
       const s = snapRef.current;
@@ -1666,8 +1402,6 @@ export default function App() {
     },
     [seekCb],
   );
-  // Remappable like toggle. App-level library call: the PlayerPane heart
-  // owns its own local state per track, so this path toasts instead.
   const toggleLikeCb = useCallback(async () => {
     const track = snapRef.current.track;
     if (!track) return;
@@ -1696,8 +1430,6 @@ export default function App() {
     },
     [snap.deviceId, sdkDeviceId, run],
   );
-  // Remappable mute toggle: remembers the pre-mute level so unmute restores
-  // it instead of guessing.
   const toggleMuteCb = useCallback(() => {
     const cur = snapRef.current.volume ?? 50;
     if (cur > 0) {
@@ -1741,9 +1473,6 @@ export default function App() {
       }),
     [run, fetchDevices],
   );
-  // Overlay row tap: build the headless SDK player inside this user
-  // gesture (autoplay policy), then move sound onto it, keeping the current
-  // play state. Device priority stays SDK, then active device, then none.
   const transferOverlayCb = useCallback(
     () =>
       void (async () => {
@@ -1768,7 +1497,6 @@ export default function App() {
       })(),
     [sdkDeviceId, run, fetchDevices, pushToast],
   );
-  // Queue row play: one row plays now on the priority device.
   const queuePlayUriCb = useCallback(
     (uri: string) =>
       void run(() => api.playUris([uri], snap.deviceId ?? sdkDeviceId), {
@@ -1781,8 +1509,6 @@ export default function App() {
     () => trackIdRef.current && void fetchLyrics(trackIdRef.current),
     [fetchLyrics],
   );
-  // Unified-banner retry for the player/visualizer degraded notes: one
-  // fresh poll, throttled-aware like every other read.
   const retryPlayerCb = useCallback(() => {
     void fetchPlayer();
   }, [fetchPlayer]);
@@ -1834,7 +1560,6 @@ export default function App() {
   }, [flashErr]);
 
   const cyclePreset = useCallback(() => {
-    // Explicit user action: snapshot for undo, persist, leave preview mode.
     pushUndoSnapshot();
     previewBaseRef.current = null;
     setPreviewing(false);
@@ -1852,10 +1577,6 @@ export default function App() {
     cyclePresetRef.current = cyclePreset;
   }, [cyclePreset]);
 
-  // Preset preview without persist: selecting a preset repaints the stage
-  // from the preset factory but writes nothing to snapify-layout-v3. The
-  // first preview snapshots the live arrangement; switching between presets
-  // keeps previewing from that same base until Apply or Revert.
   const previewPreset = useCallback((name: string) => {
     if (!PRESETS[name]) return;
     if (!previewBaseRef.current) {
@@ -1876,8 +1597,6 @@ export default function App() {
     setPreviewing(true);
   }, []);
 
-  // Explicit Apply: the pre-preview base becomes the undo step (one Ctrl+Z
-  // returns to the custom arrangement), then the preview persists.
   const confirmPresetPreview = useCallback(() => {
     const base = previewBaseRef.current;
     previewBaseRef.current = null;
@@ -1895,7 +1614,6 @@ export default function App() {
     });
   }, [persist]);
 
-  // Explicit Revert: drop the preview, restore the untouched base.
   const cancelPresetPreview = useCallback(() => {
     const base = previewBaseRef.current;
     previewBaseRef.current = null;
@@ -1912,7 +1630,6 @@ export default function App() {
     setPreset(base.preset);
   }, []);
 
-  // Opacity slider fires per tick: paint immediately, persist debounced.
   const opacityTimer = useRef(0);
   useEffect(
     () => () => {
@@ -1936,17 +1653,11 @@ export default function App() {
 
   const togglePaneType = useCallback(
     (type: PaneType) => {
-      // Geometry op: snapshot first. The helper flips one pane's visible
-      // flag (or appends it) and copies every other pane untouched, so
-      // toggling off and on restores the exact geometry.
       pushUndoSnapshot();
       previewBaseRef.current = null;
       setPreviewing(false);
       setLayout((l) => {
         const panes = togglePaneVisibility(l, type);
-        // Clamp a freshly appended pane through the same funnel as
-        // boot/resize so displayed and persisted geometry agree; the
-        // cascade can land under the caption shield on small stages.
         const appended =
           panes.length > l.length && !l.some((p) => p.type === type) ? panes[panes.length - 1] : null;
         const k = uiScaleRef.current || 1;
@@ -1964,11 +1675,6 @@ export default function App() {
     [persist, pushUndoSnapshot],
   );
 
-  // PR8 scene switch: swaps the stage to the scene's saved arrangement
-  // (geometry + preset) and persists the new active scene. The outgoing
-  // slot is already persisted on every edit, so no write-back is needed
-  // first. No undo step, and the stack clears: scenes are destinations,
-  // not edits, so undoing across scenes would corrupt the new scene.
   const switchScene = useCallback((name: SceneName) => {
     const doc = docRef.current;
     if (!doc || name === sceneRef.current) return;
@@ -1992,10 +1698,6 @@ export default function App() {
     saveSceneLayout(next);
   }, []);
 
-  // PR8 per-pane collapse: flips the persisted collapsed flag, keeping
-  // geometry/z/visibility so expand restores the exact pane. One undo
-  // step like any geometry op. The preset label stays: collapse is a
-  // flag on the arrangement, not a new arrangement.
   const toggleCollapsed = useCallback(
     (id: string) => {
       pushUndoSnapshot();
@@ -2006,9 +1708,6 @@ export default function App() {
         persist(panes, presetRef.current);
         return panes;
       });
-      // Collapse swaps the pane to header-only (body display:none); the OS
-      // shape must tighten without waiting for the 120 ms layout debounce.
-      // Post-paint so the measured rect is the collapsed height, not stale.
       requestAnimationFrame(() => {
         void reportOverlayRegions();
       });
@@ -2016,7 +1715,6 @@ export default function App() {
     [persist, pushUndoSnapshot],
   );
 
-  // Streaming-safe toggles (snapify-stream key; geometry untouched).
   const toggleStreamHide = useCallback(() => {
     setStream((s) => {
       const next = { ...s, hideOnPause: !s.hideOnPause };
@@ -2032,7 +1730,6 @@ export default function App() {
     });
   }, []);
 
-  // Notch autohide toggle (flat-key sibling of the karaoke flag).
   const toggleNotchHover = useCallback(() => {
     setNotchHover((v) => {
       const next = !v;
@@ -2041,9 +1738,6 @@ export default function App() {
     });
   }, []);
 
-  // Auto-hide timer: an edge reveal without a dock visit hides again, so a
-  // passing cursor never strands the toolbar open. Entering the dock/notch
-  // clears it; leaving the toolbar hides at once.
   const notchHideTimer = useRef(0);
   const clearNotchHideTimer = useCallback(() => {
     if (notchHideTimer.current) {
@@ -2056,8 +1750,6 @@ export default function App() {
     if (notchHideTimer.current) window.clearTimeout(notchHideTimer.current);
     notchHideTimer.current = window.setTimeout(() => {
       notchHideTimer.current = 0;
-      // The dock visit clears this timer on enter; if it fires, the cursor
-      // never arrived, so collapse back to the notch.
       const over = document.querySelector(".dock:hover, .notch:hover");
       if (!over) setNotchRevealed(false);
     }, 5000);
@@ -2071,11 +1763,6 @@ export default function App() {
   }, []);
   useEffect(() => () => clearNotchHideTimer(), [clearNotchHideTimer]);
 
-  // Hover-top-to-reveal: while editing with autohide on, the window owns
-  // mouse events (edit mode is interactive), so a cursor reaching the top
-  // ~12 px expands the notch; dropping below the toolbar zone collapses it.
-  // The collapsed notch/strip also fire revealNotch on enter for cursors
-  // arriving over empty (click-through) pixels via the OS region.
   useEffect(() => {
     if (!loggedIn || !editing || !notchHover) return;
     const onMove = (e: MouseEvent) => {
@@ -2086,14 +1773,10 @@ export default function App() {
     return () => window.removeEventListener("mousemove", onMove);
   }, [loggedIn, editing, notchHover, revealNotch, hideNotch]);
 
-  // The reveal flag is edit+autohide-only state: leaving edit mode or
-  // switching autohide off collapses back immediately.
   useEffect(() => {
     if ((!editing || !notchHover) && notchRevealed) setNotchRevealed(false);
   }, [editing, notchHover, notchRevealed]);
 
-  // Queue "Next from" navigation: reveal the browse pane when hidden, then
-  // push the playing context so its detail loads through the normal path.
   const openQueueContext = useCallback(
     (entry: BrowseEntry) => {
       if (!layout.some((p) => p.type === "browse" && p.visible)) togglePaneType("browse");
@@ -2102,9 +1785,6 @@ export default function App() {
     [layout, togglePaneType],
   );
 
-  // Queue empty-state "Browse" button: non-destructive reveal of the browse
-  // pane. The old path applied the full preset, wiping custom geometry;
-  // this only flips/adds browse and leaves every other pane alone.
   const queueBrowseCb = useCallback(() => {
     if (layoutRef.current.some((p) => p.type === "browse" && p.visible)) return;
     pushUndoSnapshot();
@@ -2113,8 +1793,6 @@ export default function App() {
     setLayout((l) => {
       const panes = revealPaneType(l, "browse");
       if (panes === l) return l;
-      // Same append clamp as togglePaneType: a fresh browse pane must
-      // persist clamped, not under the shield until the next resize.
       const appended = !l.some((p) => p.type === "browse") ? panes[panes.length - 1] : null;
       const k = uiScaleRef.current || 1;
       const next = appended
@@ -2161,7 +1839,6 @@ export default function App() {
         keybindsRef.current = coerced;
         setKeybinds(coerced);
       } catch {
-        // Keep previous state when the re-read also fails.
       }
     }
   }, [flashErr]);
@@ -2226,7 +1903,6 @@ export default function App() {
     });
   }, [flashErr]);
 
-  // Tray menu + global shortcuts arrive as events from Rust.
   useEffect(() => {
     const offPlay = listen("shortcut-playpause", () => {
       const s = snapRef.current;
@@ -2265,9 +1941,6 @@ export default function App() {
       const m = String(e.payload);
       if (/account_error|premium/i.test(m)) setTier("free");
       if (/invalid token scopes/i.test(m)) {
-        // Refresh never widens granted scopes, so the only recovery is a
-        // fresh login. The "new permissions" phrasing earns the toast's
-        // Reconnect button, which runs logout followed by login.
         pushToast(
           "error",
           "Spotify needs new permissions for built-in playback. Reconnect to grant them.",
@@ -2282,10 +1955,6 @@ export default function App() {
     };
   }, [run, cyclePreset, pushToast, toggleMuteCb, toggleLikeCb, seekByCb]);
 
-  // Headless SDK: create/resume the player inside a user gesture (autoplay
-  // policy). Armed once per login; a hidden or suspended webview stops
-  // audio, so the view stays alive while logged in. Tauri uses WebView2
-  // (Edge/Chromium) on Windows, which supplies EME/Widevine.
   useEffect(() => {
     if (!loggedIn) return;
     const arm = () => {
@@ -2307,17 +1976,13 @@ export default function App() {
     };
   }, [loggedIn]);
 
-  // Pane drag + 8-handle resize. Deltas are divided by uiScale because the
-  // stage renders under a zoom wrapper while pointer events stay in screen px.
   const beginDrag = (e: React.PointerEvent, id: string, kind: "move" | Handle) => {
     if (!editing) return;
     e.stopPropagation();
     const pane = layout.find((x) => x.id === id);
     if (!pane) return;
-    // One undo step per grab: the snapshot predates the whole gesture.
     pushUndoSnapshot();
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    // Bring to front on grab.
     const top = layout.reduce((m, x) => Math.max(m, x.z), 0);
     dragRef.current = {
       id,
@@ -2335,11 +2000,6 @@ export default function App() {
         return panes;
       });
     }
-    // The OS window region clips painting as well as input, and tight
-    // reports lag the gesture by up to 120 ms. Holding the full viewport
-    // for the drag keeps the moving pane inside the applied shape, so a
-    // fast move never outruns it and clips the leading edge. Repeat
-    // fullscreen reports dedupe to one invoke; release re-tightens.
     setOverlayDragCover(true);
     void reportOverlayRegions();
   };
@@ -2351,9 +2011,6 @@ export default function App() {
       if (dragRaf.current) window.cancelAnimationFrame(dragRaf.current);
       if (guidesTimer.current) window.clearTimeout(guidesTimer.current);
       if (kbBurstTimer.current) window.clearTimeout(kbBurstTimer.current);
-      // Unmount mid-drag must not strand the fullscreen drag-cover shape:
-      // clear the flag and flush one tight report so empty pixels go back
-      // to click-through (counterpart of the Rust passive reset).
       setOverlayDragCover(false);
       void reportOverlayRegions();
     },
@@ -2407,8 +2064,6 @@ export default function App() {
         } else {
           setGuides({ v: [], h: [] });
         }
-        // Snap only catches within its threshold; a fast drag sails past
-        // the edge, so pin the pane fully inside the area here.
         m.x = Math.min(m.x, Math.max(0, Math.round(areaW - m.w)));
         m.y = Math.min(m.y, Math.max(0, Math.round(areaH - m.h)));
       } else {
@@ -2418,8 +2073,6 @@ export default function App() {
         let nh = d.origH;
         if (d.kind.includes("e")) {
           nw = Math.max(min.w, Math.round(d.origW + dx));
-          // Resize has no snap threshold on the far side: cap the edge at
-          // the area so the pane cannot grow off-screen.
           nw = Math.min(nw, Math.max(min.w, Math.round(areaW - m.x)));
         }
         if (d.kind.includes("s")) {
@@ -2471,9 +2124,6 @@ export default function App() {
       m.h = c.h;
       return panes;
     });
-    // The OS click-through shape lags layout by up to 120 ms by design, so
-    // a fast drag outruns it and the leading edge clips until release.
-    // Nudging the scheduler here keeps the shape following the gesture.
     scheduleRegionReport();
   };
 
@@ -2486,18 +2136,11 @@ export default function App() {
         persist(l, preset);
         return l;
       });
-      // The drag held the full viewport; drop it so empty pixels go back
-      // to click-through, then flush one tight report for the landed pane.
       setOverlayDragCover(false);
       void reportOverlayRegions();
     }
   };
 
-  // Editing turned off mid-drag (Esc cascade, tray/hotkey double-toggle)
-  // strands the fullscreen drag-cover shape: the pointer is gone but the OS
-  // region still covers the viewport. Cancel the gesture and force one
-  // tight report so empty pixels go back to click-through at once, even
-  // though the mode flip already cleared the cover and flushed.
   useEffect(() => {
     if (!editing && dragRef.current) {
       dragRef.current = null;
@@ -2508,9 +2151,6 @@ export default function App() {
     }
   }, [editing]);
 
-  // Window blur mid-drag (Alt+Tab, focus steal) never fires pointerup, so
-  // the cover would strand the same way. Release and re-tighten here; the
-  // stage onPointerCancel path covers pointercancel, unmount covers teardown.
   useEffect(() => {
     const onBlur = () => {
       if (dragRef.current) {
@@ -2525,9 +2165,6 @@ export default function App() {
     return () => window.removeEventListener("blur", onBlur);
   }, []);
 
-  /** Keyboard resize for one resize handle. Arrows drive the handle's own
-   *  edge(s) by KB_STEP with the same snap/clamp/persist path as a drag;
-   *  one undo snapshot per focus engagement, like one per pointer grab. */
   const handleKeyResize = (e: React.KeyboardEvent, id: string, handle: Handle) => {
     if (
       e.key !== "ArrowLeft" &&
@@ -2622,9 +2259,6 @@ export default function App() {
   const renderPane = (pane: PaneState) => {
     if (!pane.visible) return null;
     const collapsed = pane.collapsed === true;
-    // Compact flag for the CSS height tier (container queries cannot test
-    // height): below 360 px wide or below the pane's own content floor the
-    // pane sheds cover art and secondary metadata first.
     const compactPane = isCompactPane(pane.w, pane.h, pane.type);
     return (
       <section
@@ -2641,8 +2275,6 @@ export default function App() {
           left: pane.x,
           top: pane.y,
           width: pane.w,
-          // Collapsed is header-only for every pane type (body display:none
-          // in CSS); the stored h survives in state so expand restores it.
           height: collapsed ? "auto" : pane.h,
           zIndex: pane.z,
           opacity: pane.opacity,
@@ -2698,11 +2330,6 @@ export default function App() {
               queuedCount={pendingCount}
               degraded={degradedUi}
               onRetry={retryPlayerCb}
-              // Compact (mini card in DOM) only when EXPANDED and below the
-              // compact width (w < COMPACT_W, 360) or at/below the full
-              // player content threshold (h <= PLAYER_FULL_H, floor-inclusive).
-              // The drag floor sits lower (120), so 120-190 always rests on
-              // the mini with no clip. Collapsed stays header-only with no mini.
               compact={!pane.collapsed && (pane.w < COMPACT_W || pane.h <= PLAYER_FULL_H)}
               onPlay={playCb}
               onPause={pauseCb}
@@ -2730,9 +2357,6 @@ export default function App() {
           )}
           {pane.type === "queue" && (
             <>
-              {/* Queue-context skeleton (PR8): while the context name
-                resolves the QueuePane hides its button; this placeholder
-                holds the row so the pane never jumps. */}
               {queueContext && queueContext.name == null && (
                 <div
                   className="queue-context-skel skel"
@@ -2791,8 +2415,6 @@ export default function App() {
         {editing &&
           HANDLES.map((hh) => {
             const hmin = getPaneMin(pane.type);
-            // Edges expose their own dimension; corners expose width while
-            // the value text always announces both.
             const horizontal = hh.includes("e") || hh.includes("w");
             const edge = hh === "e" || hh === "w" || hh === "n" || hh === "s";
             const k = uiScale || 1;
@@ -2822,18 +2444,11 @@ export default function App() {
     );
   };
 
-  // Effective stage area (CSS px divided by uiScale): drives the JS
-  // stage tiers. Narrow/short move the dock off fixed-top and split the
-  // toast/hint anchors so they never cover each other or the transport.
   const effStageW = viewport.w / (uiScale || 1);
   const effStageH = viewport.h / (uiScale || 1);
   const stageNarrow = effStageW < 480;
   const stageShort = effStageH < 420;
 
-  // Custom overlay vars (2.5.4): --overlay is the normalized hex,
-  // --overlay-glass its translucent twin for glass surfaces. The light
-  // theme uses a denser scrim (0.62) matching its glass token; every
-  // other theme uses 0.42. Empty means theme default: no vars, no attr.
   const overlayGlassAlpha = theme === "light" ? 0.62 : 0.42;
   const overlayStyle =
     overlayColor === ""
@@ -2857,10 +2472,6 @@ export default function App() {
       data-theme={theme}
       data-surface={surface}
       data-corners={corners}
-      // Mirrors the editing flag for the CSS paint backstop: the dock/notch
-      // gate below unmounts in the same commit, and the
-      // .app:not([data-editing="true"]) rule hides any retained node before
-      // the region flush, so edit-OFF never lingers a top pill for a frame.
       data-editing={editing ? "true" : undefined}
       data-overlay-color={overlayColor === "" ? undefined : "custom"}
       style={overlayStyle}
@@ -2891,9 +2502,6 @@ export default function App() {
             onPointerUp={onStageUp}
             onPointerCancel={onStageUp}
             onDoubleClick={(e) => {
-              // Reachable only while editing: passive mode passes all
-              // mouse events to the game below, so re-entry is via the
-              // interact shortcut, edit shortcut, or the tray.
               if (e.target === e.currentTarget) {
                 setEditing(false);
               }
@@ -2910,12 +2518,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Occludes behind-window captions seen through transparency.
-          .app-level and unconditional: renders in every state (logged-out
-          gate and pre-restore included), keeps a constant CSS-px size
-          outside the uiScale zoom wrapper, and escapes the stage stream
-          opacity. z-index 100 in App.css sits above panes/guides and
-          below the dock, modal, notch, and toasts. */}
       <div
         className="caption-shield"
         aria-hidden="true"

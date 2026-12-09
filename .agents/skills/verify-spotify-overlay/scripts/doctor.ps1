@@ -1,4 +1,4 @@
-# Doctor: read-only preflight. Exit 0 when the app is launchable.
+
 $root = Split-Path (Split-Path (Split-Path (Split-Path $PSScriptRoot)))
 $fail = $false
 

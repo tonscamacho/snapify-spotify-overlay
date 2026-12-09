@@ -1,8 +1,8 @@
-// Shared positioning/geometry invariants for the overlay web harness.
-//
-// Three facts every pane-adjacent spec used to re-derive inline (paneBox,
-// spill/reported-region polls, notch centering). Import from here so the
-// tolerances live in one place; see features/web-harness.md.
+
+
+
+
+
 import { expect, type Page } from "@playwright/test";
 import { invokedCommands } from "./tauri-mock";
 
@@ -13,7 +13,7 @@ export interface StageBox {
   h: number;
 }
 
-/** Painted box of a pane, in stage pixels (rounded like the region reporter). */
+
 export async function paneBox(page: Page, pane: string): Promise<StageBox> {
   return page.locator(`section[data-pane="${pane}"]`).evaluate((el) => {
     const r = el.getBoundingClientRect();
@@ -26,7 +26,7 @@ export async function paneBox(page: Page, pane: string): Promise<StageBox> {
   });
 }
 
-/** The whole pane box sits inside the viewport (boot clamp / roam invariant). */
+
 export async function assertPaneWithinStage(
   page: Page,
   pane: string,
@@ -48,7 +48,7 @@ export async function assertPaneWithinStage(
   return box;
 }
 
-/** The autohide pill sits centered on the top edge (notch-centered invariant). */
+
 export async function assertNotchCentered(page: Page, eps = 2): Promise<void> {
   const notch = page.locator(".notch");
   await expect(notch).toBeVisible();
@@ -62,8 +62,7 @@ export async function assertNotchCentered(page: Page, eps = 2): Promise<void> {
   ).toBeLessThanOrEqual(eps);
 }
 
-/** Painted box of the edit-mode dock pill in stage pixels, or null while
- *  the toolbar is collapsed behind the notch (autohide) or edit is off. */
+
 export async function dockBox(page: Page): Promise<StageBox | null> {
   const box = await page.locator(".dock").boundingBox();
   if (!box) return null;
@@ -77,7 +76,7 @@ export async function dockBox(page: Page): Promise<StageBox | null> {
 
 export const STADIUM_CLAMP_DIVISOR = 2;
 
-/** Two painted boxes share no pixels (strict area overlap). */
+
 export function boxesOverlap(
   a: StageBox,
   b: StageBox,
@@ -86,18 +85,14 @@ export function boxesOverlap(
 }
 
 export interface RegionTightOptions {
-  /** Match slop per edge in stage pixels. Default 6 (region reporter rounds). */
+
   tolerance?: number;
-  /** When set, the region height must only fit under the cap (header-only collapse). */
+
   maxH?: number;
   timeout?: number;
 }
 
-/**
- * The latest reported hit-region hugs the painted box. Mode flips ride the
- * atomic set_overlay_mode_with_regions invoke, debounced churn still uses
- * set_overlay_regions, so either path satisfies the invariant.
- */
+
 export async function assertRegionTight(
   page: Page,
   box: StageBox,
@@ -144,19 +139,7 @@ export interface MaximizedWindow {
   stageY: number;
 }
 
-/**
- * Window-level maximized invariant (1080p misplacement lock).
- *
- * In-window pane geometry is covered by assertPaneWithinStage; this asserts
- * the WINDOW itself: on a 1920x1080 display the overlay surface must sit at
- * the monitor origin (screenX/Y ~ 0) with the viewport filling the work
- * area (innerWidth/Height == expected) and the .stage covering it exactly
- * (no letterbox offset, no body scroll). In Playwright the viewport IS the
- * simulated maximized window, so a 1920x1080 viewport must report a full
- * 1920x1080 stage while a 1280x800 (restored-rect) viewport reports only
- * 1280x800 — the same layout strands in the smaller window, which is the
- * reported bug.
- */
+
 export async function assertWindowFillsViewport(
   page: Page,
   vw: number,

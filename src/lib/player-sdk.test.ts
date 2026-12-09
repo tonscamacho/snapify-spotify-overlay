@@ -83,7 +83,7 @@ describe("sdk local gain", () => {
 
   it("falls back to a modest curved gain when the level is unknown", async () => {
     await ensurePlayer();
-    // Fractional fallback 0.5 -> curved 0.25, matching native 50%.
+
     expect(FakePlayer.constructedWith).toBeCloseTo(0.25, 10);
   });
 
@@ -106,8 +106,8 @@ describe("sdk local gain", () => {
 
 describe("volume parity (same percent = same loudness)", () => {
   it("proves the old linear bug: 50 percent linear is twice the native loudness", () => {
-    const linear = 50 / 100; // old code handed this straight to the SDK
-    const curved = percentToSdkGain(50); // native 50 renders ~0.25 power
+    const linear = 50 / 100;
+    const curved = percentToSdkGain(50);
     expect(linear).toBe(0.5);
     expect(curved).toBeCloseTo(0.25, 10);
     expect(curved).toBeLessThan(linear);
@@ -124,7 +124,7 @@ describe("volume parity (same percent = same loudness)", () => {
   it("keeps boundaries and mute exact", () => {
     expect(percentToSdkGain(0)).toBe(0);
     expect(percentToSdkGain(100)).toBe(1);
-    // Mute is volume 0 through the same path; unmute restores via volumeCb.
+
     expect(percentToSdkGain(0)).toBe(0);
   });
 
@@ -162,9 +162,7 @@ describe("ready registration never steals playback (R1)", () => {
     };
   }
 
-  /** Build the player, answer get_player with `raw`, then fire the SDK
-   *  ready event the way connect() would. Resolves once the ready signal
-   *  emits so the guard has fully settled. */
+
   async function fireReady(raw: unknown | Error): Promise<void> {
     invokeMock.mockImplementation(async (cmd: string) => {
       if (cmd === "get_fresh_token") return "test-token";

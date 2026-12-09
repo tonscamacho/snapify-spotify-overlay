@@ -6,7 +6,6 @@ interface RangeOption {
   label: string;
 }
 
-/** List-dense timeframe options in UI order (mirrors PROFILE_RANGES). */
 const OPTIONS: ReadonlyArray<RangeOption> = [
   { value: "today", label: "Today" },
   { value: "week", label: "Week" },
@@ -29,16 +28,9 @@ function indexFor(value: ProfileRange): number {
 interface Props {
   value: ProfileRange;
   onChange: (r: ProfileRange) => void;
-  /** Id of the visible Timeframe label in the pane. */
   labelId: string;
 }
 
-/**
- * Listbox timeframe menu (Arena Arm A, list-dense).
- * Button owns aria-haspopup=listbox; the list owns role=listbox with six
- * options. Keyboard: Enter/Space/ArrowDown/ArrowUp opens, Arrows move,
- * Enter selects, Esc closes. Token-only surfaces, no keyframes.
- */
 export default function ProfileRangeMenu(p: Props): React.ReactElement {
   const { value, onChange, labelId } = p;
   const buttonId = useId();
@@ -48,13 +40,10 @@ export default function ProfileRangeMenu(p: Props): React.ReactElement {
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
 
-  // Keep the highlight on the committed value while closed so reopening
-  // lands on the current choice; preserve in-flight highlight while open.
   useEffect(() => {
     if (!open) setActive(indexFor(value));
   }, [value, open]);
 
-  // Outside click closes without stealing focus.
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent): void => {

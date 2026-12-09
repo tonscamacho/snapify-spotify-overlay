@@ -1,14 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProfileRange } from "../lib/types";
 
-/**
- * The repo has no DOM/test-renderer, so this suite drives the real pane
- * through a minimal hook harness: state slots persist across renders,
- * effects run after render, and the returned element tree is inspected
- * as text. It pins the two reviewer defects at the user-visible level:
- * a failed top-artists fetch must not read as "No genres yet.", and a
- * range switch must not paint the previous range's aggregates.
- */
 
 const rt = vi.hoisted(() => {
   interface EffectSlot {

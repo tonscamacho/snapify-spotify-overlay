@@ -1,10 +1,10 @@
-// Desktop positioning repro: the edit-mode dock wrapped to a 760x78
-// two-row pill at 1920x1080 (15 children under a 760 px cap), and stale
-// custom docs reloaded with panes sitting under the toolbar band.
-// Locks, via the shared ./geometry helpers: the pill stays a single row
-// (h <= 60) centered within ±8 px, every healed pane clears the painted
-// dock, healed geometry persists, and the dock hit-region hugs the new
-// box — at 1920x1080, 1366x768, and k=1.25.
+
+
+
+
+
+
+
 import { test, expect, type Page } from "@playwright/test";
 import { stubTauri, seedStorage } from "./tauri-mock";
 import {
@@ -16,9 +16,9 @@ import {
   type StageBox,
 } from "./geometry";
 
-// Stale custom persisted under the old two-row pill: both panes start in
-// the dock band and overlap each other, so boot must clear the dock row
-// (y -> 96) and de-overlap pane-to-pane (shift, never resize).
+
+
+
 const STALE_LAYOUT = {
   version: 3,
   preset: "custom",
@@ -52,15 +52,15 @@ async function dismissCoach(page: Page) {
   await page.getByRole("button", { name: "Dismiss shortcut hint" }).click();
 }
 
-/** Single-row pill, stadium radii, centered on the stage. */
+
 async function expectDockSingleRow(page: Page, stageW: number): Promise<StageBox> {
   const dock = page.locator(".dock");
   await expect(dock).toBeVisible();
   const box = await dockBox(page);
   if (!box) throw new Error("dock has no box");
   expect(box.h, `dock single-row height (got ${box.h})`).toBeLessThanOrEqual(60);
-  // The widened cap keeps the r999 pill contract and the graceful wrap
-  // fallback for sub-desktop widths.
+
+
   expect(await dock.evaluate((el) => getComputedStyle(el).borderRadius)).toContain(
     "999px",
   );
@@ -95,7 +95,7 @@ async function expectHealPersisted(page: Page): Promise<void> {
   expect(panes.find((p) => p.type === "player")).toMatchObject({ y: 96, w: 360 });
   const queue = panes.find((p) => p.type === "queue");
   if (!queue) throw new Error("healed queue missing from storage");
-  // Queue clears the dock row and the player: strictly below y=96+230.
+
   expect(queue.y).toBeGreaterThan(96 + 230);
   expect(queue.w).toBe(360);
 }
@@ -110,12 +110,12 @@ test("stale custom heals below a single-row dock at 1920x1080", async ({
   await dismissCoach(page);
 
   const dock = await expectDockSingleRow(page, 1920);
-  // Load-time heal, painted 1:1 at k=1.
+
   expect(await paneBox(page, "player")).toMatchObject({ x: 600, y: 96, w: 360 });
   await expectNoPaneDockOverlap(page, dock, ["player", "queue"]);
   await assertPaneWithinStage(page, "player");
   await assertPaneWithinStage(page, "queue");
-  // Region contract: the dock region hugs the new (wider, single-row) box.
+
   await assertRegionTight(page, dock, { tolerance: 2 });
   await expectHealPersisted(page);
 });
@@ -146,7 +146,7 @@ test.describe("125% UI scale", () => {
     await page.goto("/");
     await dismissCoach(page);
 
-    // The dock lives outside the zoom wrapper: CSS pixels, still centered.
+
     const dock = await expectDockSingleRow(page, 1920);
     await expectNoPaneDockOverlap(page, dock, ["player", "queue"]);
     await assertPaneWithinStage(page, "player");

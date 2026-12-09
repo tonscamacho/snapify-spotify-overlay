@@ -7,29 +7,15 @@ use tauri::{AppHandle, Manager};
 
 use crate::overlay::{atomic_write_json, read_json_guarded};
 
-/// Minimum listened milliseconds that counts as a stream. Mirrors
-/// `HISTORY_MIN_MS` in `src/lib/history.ts`; the two must agree.
 pub const HISTORY_MIN_MS: i64 = 30000;
 
-/// History store schema version. v2 is the normalized form (track
-/// dictionary + compact plays); v1 (flat `plays: HistoryPlay[]`)
-/// still loads via migration so lifetime truth survives the upgrade.
-/// Anything else falls back to empty. Mirrors `HISTORY_STORE_VERSION`
-/// (TS still writes v1-shaped mirrors for the web fallback).
 pub const HISTORY_STORE_VERSION: u8 = 2;
-/// Legacy v1 version accepted on read and migrated forward.
 pub const HISTORY_STORE_VERSION_V1: u8 = 1;
 
-/// Largest single history file `read_history_file` returns. Files
-/// over this are refused so one dump never OOMs the app. Mirrors
-/// `HISTORY_IMPORT_MAX_BYTES` in `src/lib/history.ts`.
 pub const HISTORY_IMPORT_MAX_BYTES: u64 = 25 * 1024 * 1024;
 
 pub const HISTORY_STORE_CAP: usize = 50_000;
 
-/// Paged-list window for `get_history_page`. The pane fetches 100 rows
-/// per cursor step and never holds the full store. Mirrors
-/// `HISTORY_PAGE_SIZE` (TS) and `RECENT_PAGE_SIZE` (pane).
 pub const HISTORY_PAGE_LIMIT: usize = 100;
 
 const HISTORY_FILE: &str = "history-store.json";
@@ -42,8 +28,6 @@ fn api_source() -> String {
     "api".to_string()
 }
 
-/// One countable listen. Field names are camelCase to match the
-/// TypeScript `HistoryPlay` the frontend already renders.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryPlay {
@@ -65,27 +49,16 @@ pub struct HistoryPlay {
     pub ms_played: i64,
     #[serde(default)]
     pub skipped: bool,
-    /// Album display string (`master_metadata_album_album_name`).
-    /// Powers the Different-albums tile; absent on old rows/live recents.
     #[serde(default)]
     pub album_name: String,
     #[serde(default)]
     pub album: String,
-    /// Genre tags for this play. The export/recents carry none, so only
-    /// rows that arrived with `genres`/`genre`/`Genre` are tagged;
-    /// `store_plays` then copies the track's deduped tags onto every play
-    /// of that track. The frontend reads them but never writes them back.
-    /// Old stores miss the key (`default`).
     #[serde(default)]
     pub genres: Vec<String>,
     #[serde(default = "api_source")]
     pub source: String,
 }
 
-/// Deduplicated track metadata: one entry per `spotify:track:` URI, no
-/// per-row string duplication. A 350k-row lifetime with ~17k tracks
-/// holds ~17k metadata rows instead of 350k duplicated name/artist/
-/// album strings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackMeta {
@@ -97,20 +70,12 @@ pub struct TrackMeta {
     pub artists: String,
     #[serde(default)]
     pub album: String,
-    /// Deduped genre tags for the track (see `HistoryPlay::genres`).
-    /// A non-duplicate play of the same track unions its incoming tags
-    /// into this row, so later plays can add genres. Exact
-    /// `uri@playedAt` duplicates are dropped in `store_insert` before
-    /// this runs, so re-importing the same export does not enrich.
     #[serde(default)]
     pub genres: Vec<String>,
     #[serde(default)]
     pub uri: String,
 }
 
-/// One compact play: index into `tracks` plus time/ms/flags. No
-/// duplicated strings per row (`track:u32 + playedAt:i64 + ms:u32 +
-/// flags:u8` ≈ 16 bytes vs ~200+ for a flat row).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompactPlay {
@@ -121,18 +86,9 @@ pub struct CompactPlay {
     pub flags: u8,
 }
 
-/// Flag bit: the export marked the row skipped. Skipped-long rows are
-/// still counted (stats.fm parity); the bit is provenance, not a veto.
 pub const FLAG_SKIPPED: u8 = 0x01;
-/// Flag bit: the row came from an Extended-history import (`imported`);
-/// clear means live API poll (`api`).
 pub const FLAG_IMPORTED: u8 = 0x02;
 
-/// Versioned local store at `app_local_data_dir()/history-store.json`.
-/// v2 normalized form: `tracks` dedupes metadata by URI, `plays` holds
-/// compact `(track-idx, playedAt, ms, flags)` rows with no duplicated
-/// strings. v1 JSON (`plays: HistoryPlay[]`) still loads via
-/// `migrate_v1_store` so upgrades keep lifetime truth.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryStore {
@@ -156,7 +112,6 @@ impl Default for HistoryStore {
     }
 }
 
-/// Legacy v1 store shape (flat plays) for migration only.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct HistoryStoreV1 {
@@ -168,8 +123,6 @@ struct HistoryStoreV1 {
     pub imported_ranges: Vec<String>,
 }
 
-/// Per-file import tallies. Mirrors `ImportCounts` in
-/// `src/lib/history.ts`; every dropped row lands in exactly one bucket.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportCounts {
@@ -182,7 +135,6 @@ pub struct ImportCounts {
     pub dropped_invalid: usize,
 }
 
-/// Why `append_listen` kept or refused a single listen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppendReason {
     Appended,
@@ -208,9 +160,6 @@ impl AppendReason {
     }
 }
 
-/// Trimmed string field, trying each key in order. Missing or
-/// non-string values read as empty; the caller decides whether empty
-/// is a fallback (names) or a refusal (uris).
 fn opt_str(v: &Value, keys: &[&str]) -> String {
     for k in keys {
         if let Some(s) = v.get(*k).and_then(Value::as_str) {
@@ -223,8 +172,6 @@ fn opt_str(v: &Value, keys: &[&str]) -> String {
     String::new()
 }
 
-/// Listened milliseconds: `ms_played`, then `msPlayed`, then
-/// `durationMs`. Accepts integers and floats; negatives fail.
 fn ms_field(v: &Value) -> Option<i64> {
     let n = v
         .get("ms_played")
@@ -238,9 +185,6 @@ fn ms_field(v: &Value) -> Option<i64> {
         .map(|f| f as i64)
 }
 
-/// Export timestamp in epoch millis. Accepts numbers (`playedAt`,
-/// `played_at`) and strings: all-digit strings read as millis,
-/// otherwise ISO 8601 (`ts`). Returns None when nothing parses.
 fn parse_ts_millis(v: &Value) -> Option<i64> {
     match v {
         Value::Number(n) => {
@@ -265,8 +209,6 @@ fn parse_ts_millis(v: &Value) -> Option<i64> {
     }
 }
 
-/// ISO 8601 to epoch millis. Accepts `Z`, explicit offsets, and the
-/// space-separated endsong variant (read as UTC). Anything else fails.
 fn parse_iso_millis(raw: &str) -> Option<i64> {
     let s = raw.trim().replace(' ', "T");
     let after_t = s.split('T').nth(1).unwrap_or("");
@@ -281,7 +223,6 @@ fn parse_iso_millis(raw: &str) -> Option<i64> {
         .filter(|m| *m > 0)
 }
 
-/// Track id from a `spotify:track:<id>` uri, else the raw uri.
 fn id_from_uri(uri: &str) -> String {
     uri.rsplit(':')
         .next()
@@ -290,34 +231,22 @@ fn id_from_uri(uri: &str) -> String {
         .to_string()
 }
 
-/// True for countable track URIs. Podcast/episode/show/audiobook rows
-/// never count; they tally as `dropped_no_uri` so the import message
-/// stays honest. Mirrors `isTrackUri` in `src/lib/history.ts`.
 pub fn is_track_uri(uri: &str) -> bool {
     uri.starts_with("spotify:track:")
 }
 
-/// Single derivation gate for the Rust layer: `ms>=HISTORY_MIN_MS` plus
-/// the track-uri gate. Skipped-long rows COUNT (stats.fm import parity);
-/// only short/podcast/invalid rows drop. Mirrors `isCountedPlay` in
-/// `src/lib/profile.ts`.
 pub fn is_counted(ms: i64, uri: &str) -> bool {
     ms >= HISTORY_MIN_MS && is_track_uri(uri)
 }
 
-/// Dedupe key. One uri at one timestamp is one listen.
 pub fn play_key(uri: &str, played_at: i64) -> String {
     format!("{uri}@{played_at}")
 }
 
-/// Build an O(1) dedupe index over materialized plays. Poll appends
-/// probe the set instead of scanning the full Vec.
 pub fn build_play_index(plays: &[HistoryPlay]) -> HashSet<String> {
     plays.iter().map(|p| play_key(&p.uri, p.played_at)).collect()
 }
 
-/// Normalize an in-memory genre list: trimmed non-empty strings,
-/// case-insensitive dedupe keeping first-seen spelling.
 fn normalize_genres_list(genres: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for g in genres {
@@ -332,17 +261,6 @@ fn normalize_genres_list(genres: &[String]) -> Vec<String> {
     }
     out
 }
-/// Find-or-insert a track-metadata row by URI. Returns the compact index.
-/// A hit completes any BLANK stored field (album, artists, track name) from
-/// the incoming row and unions the incoming genres into the stored row
-/// (trimmed, non-empty, case-insensitive dedupe), so a track first seen from
-/// the recents poll (which carries no album and no album artist) can still be
-/// completed by the export row that names them, and later plays of the same
-/// track enrich genre-less metadata without new rows. A non-blank stored
-/// value is never overwritten: a track really can appear on more than one
-/// album, and the first-seen one stays.
-/// Exact `uri@playedAt` repeats stay pure dupes (dedupe wins before this
-/// runs).
 fn track_index_for(tracks: &mut Vec<TrackMeta>, meta: TrackMeta) -> u32 {
     if let Some(ix) = tracks.iter().position(|t| t.uri == meta.uri) {
         {
@@ -381,9 +299,6 @@ fn track_index_for(tracks: &mut Vec<TrackMeta>, meta: TrackMeta) -> u32 {
     (tracks.len() - 1) as u32
 }
 
-/// Normalize a genre list from a JSON value: trimmed non-empty strings,
-/// case-insensitive dedupe keeping first-seen spelling. Accepts an array
-/// or a lone string; anything else reads as empty.
 fn normalize_genres(v: Option<&Value>) -> Vec<String> {
     let Some(v) = v else {
         return Vec::new();
@@ -407,12 +322,6 @@ fn normalize_genres(v: Option<&Value>) -> Vec<String> {
     out
 }
 
-/// Genre tags off a raw row or a stored play: the first of `genres`,
-/// `genre`, `Genre` that yields a tag. A null, empty array, blank string,
-/// or non-string value counts as absent, so the next key is tried. Both
-/// Rust parsers read the same key set and order, which is the contract
-/// with `genreValue` in `src/lib/history.ts`, so an enriched row keeps
-/// its tags whichever side parses it.
 fn genres_of(v: &Value) -> Vec<String> {
     for key in ["genres", "genre", "Genre"] {
         let genres = normalize_genres(v.get(key));
@@ -435,8 +344,6 @@ fn album_of(v: &Value) -> String {
     )
 }
 
-/// Names from a `[{ "name": ... }]` or `["..."]` value, trimmed and
-/// deduped. Empty when the value is not a list.
 fn names_from_list(v: Option<&Value>) -> Vec<String> {
     let Some(items) = v.and_then(Value::as_array) else {
         return Vec::new();
@@ -457,20 +364,6 @@ fn names_from_list(v: Option<&Value>) -> Vec<String> {
     out
 }
 
-/// Artist display string for one export row, most specific first.
-///
-/// stats.fm credits the artists who performed the track, not the label the
-/// album is credited to. The export carries both: the numbered
-/// `master_metadata_artist_name_N` fields and the newer
-/// `master_metadata_album_artists` array hold the performers, while
-/// `master_metadata_album_artist_name` holds a single album-level label. A
-/// compilation credits its label to every track, so reading only the album
-/// label collapses many performing artists onto one name and the
-/// distinct-artist count undercounts. Prefer the performers, then the album
-/// artists list, then the album label, then the flat `artists`/`artistName`
-/// shapes. Never invents a name: a row with no artist field stays empty and
-/// contributes no artist to any stat. Mirrors `artistsOf` in
-/// `src/lib/history.ts`.
 fn artists_of(v: &Value) -> String {
     let mut numbered: Vec<String> = Vec::new();
     for i in 1..=10 {
@@ -503,7 +396,6 @@ fn artists_of(v: &Value) -> String {
     )
 }
 
-/// Materialize one flat play from a compact row (for paging/APIs).
 pub fn play_from_compact(tracks: &[TrackMeta], c: &CompactPlay) -> Option<HistoryPlay> {
     let t = tracks.get(c.track as usize)?;
     Some(HistoryPlay {
@@ -527,7 +419,6 @@ pub fn play_from_compact(tracks: &[TrackMeta], c: &CompactPlay) -> Option<Histor
     })
 }
 
-/// Compact one flat play into the normalized store (find-or-insert track).
 fn compact_from_play(tracks: &mut Vec<TrackMeta>, p: &HistoryPlay) -> CompactPlay {
     let album = if !p.album_name.is_empty() {
         p.album_name.clone()
@@ -553,11 +444,6 @@ fn compact_from_play(tracks: &mut Vec<TrackMeta>, p: &HistoryPlay) -> CompactPla
         uri: p.uri.clone(),
     };
     let idx = track_index_for(tracks, meta);
-    // Store heard time, not the track length. A partial listen must never
-    // be inflated to the full duration; clamp to the known track length so
-    // a seek past the end cannot overcount, and leave the reported value
-    // alone when the length is unknown. A zero `ms_played` stays zero and
-    // fails the 30s counted floor instead of borrowing `duration_ms`.
     let heard = if p.duration_ms > 0 {
         p.ms_played.clamp(0, p.duration_ms)
     } else {
@@ -579,9 +465,6 @@ fn compact_from_play(tracks: &mut Vec<TrackMeta>, p: &HistoryPlay) -> CompactPla
     }
 }
 
-/// All flat plays in a store, newest first. Used by paging/aggregates;
-/// callers that only need aggregates never materialize (see
-/// `store_aggregates`).
 pub fn store_plays(store: &HistoryStore) -> Vec<HistoryPlay> {
     let mut out: Vec<HistoryPlay> = store
         .plays
@@ -592,9 +475,6 @@ pub fn store_plays(store: &HistoryStore) -> Vec<HistoryPlay> {
     out
 }
 
-/// Insert flat plays into a normalized store with `uri@playedAt` dedupe.
-/// Base wins on conflicts (idempotent re-imports). Result stays newest
-/// first and is NEVER trimmed — paging bounds the UI instead.
 pub fn store_insert(store: &mut HistoryStore, incoming: &[HistoryPlay]) {
     let mut seen: HashSet<String> = HashSet::with_capacity(store.plays.len() + incoming.len());
     for c in &store.plays {
@@ -616,7 +496,6 @@ pub fn store_insert(store: &mut HistoryStore, incoming: &[HistoryPlay]) {
     sort_compact(store);
 }
 
-/// Newest first, uri ascending on ties (via track URI lookup).
 fn sort_compact(store: &mut HistoryStore) {
     let tracks = &store.tracks;
     store.plays.sort_by(|a, b| {
@@ -628,7 +507,6 @@ fn sort_compact(store: &mut HistoryStore) {
     });
 }
 
-/// Migrate a legacy v1 doc (flat plays) into normalized v2.
 fn migrate_v1_store(v1: HistoryStoreV1) -> HistoryStore {
     let mut store = HistoryStore {
         version: HISTORY_STORE_VERSION,
@@ -648,12 +526,6 @@ enum RowOutcome {
     Keep(HistoryPlay),
 }
 
-/// Allowlist one raw export entry into a bucket. Accepts endsong rows
-/// and Streaming_History_Audio minimal rows; unknown fields are
-/// ignored. Future stamps count as invalid (clock skew). Rules mirror
-/// TS `parseExtendedHistory`: invalid → no-uri (empty + podcast) →
-/// short (`ms<30000`, covers skipped-short) → keep (skipped-long and
-/// fwdbtn-long COUNT for stats.fm parity).
 fn classify_row(v: &Value, now_ms: i64) -> RowOutcome {
     if v.as_object().is_none() {
         return RowOutcome::Invalid;
@@ -699,8 +571,6 @@ fn classify_row(v: &Value, now_ms: i64) -> RowOutcome {
     }
     let artists = artists_of(v);
     let album = album_of(v);
-    // The export carries no genres, but enriched rows may; allowlisted
-    // so they survive the import (`genres` array or lone `genre`/`Genre`).
     let genres = genres_of(v);
     RowOutcome::Keep(HistoryPlay {
         track_id: id_from_uri(&uri),
@@ -719,7 +589,6 @@ fn classify_row(v: &Value, now_ms: i64) -> RowOutcome {
     })
 }
 
-/// Newest first, uri ascending on ties so the order is deterministic.
 fn sort_plays(plays: &mut [HistoryPlay]) {
     plays.sort_by(|a, b| {
         b.played_at
@@ -730,8 +599,6 @@ fn sort_plays(plays: &mut [HistoryPlay]) {
 
 fn trim_to_cap(_plays: &mut Vec<HistoryPlay>) {}
 
-/// Full import pipeline: classify, dedupe on `uri@playedAt`, sort.
-/// Pure; file IO lives in `import_history`.
 pub fn import_parse(rows: &[Value], now_ms: i64) -> (Vec<HistoryPlay>, ImportCounts) {
     let mut counts = ImportCounts {
         total: rows.len(),
@@ -781,8 +648,6 @@ pub fn merge_dedupe(base: &[HistoryPlay], incoming: &[HistoryPlay]) -> Vec<Histo
     out
 }
 
-/// Validate one frontend play value into a countable row. Unknown
-/// fields are ignored; display fields fall back like the TS parser.
 fn validate_play(v: &Value) -> Option<HistoryPlay> {
     let uri = opt_str(v, &["uri"]);
     if uri.is_empty() {
@@ -865,7 +730,6 @@ pub fn append_listen(
         return (plays.to_vec(), AppendReason::Duplicate);
     }
     let mut out = plays.to_vec();
-    // Fast path: genuinely newest rows prepend without sorting.
     let newest_first = out.first().map(|p| candidate.played_at >= p.played_at).unwrap_or(true);
     if newest_first {
         out.insert(0, candidate.clone());
@@ -876,10 +740,6 @@ pub fn append_listen(
     (out, AppendReason::Appended)
 }
 
-/// Normalized append: insert one candidate into a `HistoryStore` with
-/// O(1)-ish dedupe (index set) and head-prepend for the newest case.
-/// Returns the reason; the caller only writes on `Appended`. Pure
-/// apart from the store mutation (documented).
 pub fn store_append(store: &mut HistoryStore, candidate: &HistoryPlay, now_ms: i64) -> AppendReason {
     if candidate.uri.is_empty() || !is_track_uri(&candidate.uri) {
         return AppendReason::NoUri;
@@ -901,9 +761,6 @@ pub fn store_append(store: &mut HistoryStore, candidate: &HistoryPlay, now_ms: i
     if ms < HISTORY_MIN_MS {
         return AppendReason::Short;
     }
-    // O(1)-ish probe: build the key set once per call (imports build it
-    // once per batch; polls call this once per 5s tick — no per-row scan
-    // plus full clone+sort).
     let mut seen: HashSet<String> = HashSet::with_capacity(store.plays.len() + 1);
     for c in &store.plays {
         if let Some(t) = store.tracks.get(c.track as usize) {
@@ -915,7 +772,6 @@ pub fn store_append(store: &mut HistoryStore, candidate: &HistoryPlay, now_ms: i
         return AppendReason::Duplicate;
     }
     let c = compact_from_play(&mut store.tracks, candidate);
-    // Newest-first insert without a full re-sort when possible.
     let is_newest = store.plays.first().map(|f| c.played_at >= f.played_at).unwrap_or(true);
     if is_newest {
         store.plays.insert(0, c);
@@ -940,8 +796,6 @@ fn load_store_from(path: &Path) -> HistoryStore {
         Some(t) => t,
         None => return HistoryStore::default(),
     };
-    // v2 normalized first; v1 flat migrates forward so upgrades keep
-    // lifetime truth instead of resetting to empty.
     if let Ok(s) = serde_json::from_str::<HistoryStore>(&text) {
         if s.version == HISTORY_STORE_VERSION {
             return s;
@@ -965,24 +819,13 @@ fn load_store(app: &AppHandle) -> HistoryStore {
 fn save_store(app: &AppHandle, store: &HistoryStore) -> Result<(), String> {
     let path = history_path(app).ok_or("history dir unavailable")?;
     let text = serde_json::to_string(store).map_err(|e| e.to_string())?;
-    // Temp-file plus rename with one `.bak`; readers never see a
-    // half-written store even on kill mid-write.
     atomic_write_json(&path, &text).map_err(|e| e.to_string())
 }
 
-/// Listened minutes for a millisecond total, rounded half up. Single Rust
-/// rounding site so the Rust aggregates and the TS derivation sites
-/// (`deriveStats`, `bucketListeningClocks` in `src/lib/profile.ts`) can never
-/// disagree by a minute on the same rows: Rust used to truncate with `/`,
-/// which undercounted up to one minute per total and per clock bucket.
 fn minutes_of(ms: i64) -> i64 {
     (ms.max(0) as f64 / 60000.0).round() as i64
 }
 
-/// Machine UTC offset in seconds at a UTC-millis instant, read per call so
-/// a range spanning a DST edge buckets each stamp by the offset that was in
-/// force then. A stamp outside the chrono range is not a real listen and has
-/// no offset to report; it buckets as UTC.
 fn local_offset_secs(played_at: i64) -> i32 {
     chrono::DateTime::from_timestamp_millis(played_at)
         .map(|utc| {
@@ -992,20 +835,11 @@ fn local_offset_secs(played_at: i64) -> i32 {
         .unwrap_or(0)
 }
 
-/// Hour bucket (0-23) for a UTC-millis instant in machine local time. The
-/// offset is applied with integer math instead of asking chrono to convert
-/// the instant, so the mapping is pinned directly and half-hour zones land
-/// in the right bucket.
 fn local_hour(played_at: i64, offset_secs: i32) -> usize {
     let local_ms = played_at + (offset_secs as i64) * 1000;
     local_ms.div_euclid(3_600_000).rem_euclid(24) as usize
 }
 
-/// Per-range aggregates over the FULL normalized store. Single Rust
-/// derivation site: same 30s floor + track-uri gate + `uri@playedAt`
-/// dedupe as TS `deriveStats`/`bucketListeningClocks`/
-/// `rankArtistsByStreams`. Callers that only need numbers never
-/// materialize play rows, so 350k-row lifetimes stay heap-bounded.
 pub fn store_aggregates(store: &HistoryStore, start: Option<i64>, now_ms: i64) -> Value {
     use std::collections::HashMap;
     let mut total: usize = 0;
@@ -1015,7 +849,6 @@ pub fn store_aggregates(store: &HistoryStore, start: Option<i64>, now_ms: i64) -
     let mut albums: HashSet<String> = HashSet::new();
     let mut ms_per_hour = [0i64; 24];
     let mut plays_per_hour = [0usize; 24];
-    // artist key (lowercase) -> (display, streams, ms)
     let mut by_artist: HashMap<String, (String, usize, i64)> = HashMap::new();
     for c in &store.plays {
         if c.played_at > now_ms {
@@ -1051,10 +884,6 @@ pub fn store_aggregates(store: &HistoryStore, start: Option<i64>, now_ms: i64) -
         if !alb.is_empty() {
             albums.insert(alb.to_lowercase());
         }
-        // Hour bucket in the machine local timezone (Windows local time).
-        // Must mirror TS `new Date(playedAt).getHours()` so the Rust clocks
-        // (lifetime truth for stores over the pane's aggregate threshold)
-        // agree with the TS clocks.
         let h = local_hour(c.played_at, local_offset_secs(c.played_at));
         plays_per_hour[h] += 1;
         ms_per_hour[h] += ms.max(0);
@@ -1101,11 +930,6 @@ pub fn store_aggregates(store: &HistoryStore, start: Option<i64>, now_ms: i64) -
     })
 }
 
-/// One paged window over a `[start, now]` range, newest first. `cursor`
-/// is the `uri@playedAt` key of the previous page's last row (null for
-/// the first page); `limit` caps rows (1..=500, default
-/// `HISTORY_PAGE_LIMIT`). Returns `(items, next_cursor, total)` so the
-/// pane renders `Showing X of N` without holding the full store.
 pub fn store_page(
     store: &HistoryStore,
     start: Option<i64>,
@@ -1135,7 +959,6 @@ pub fn store_page(
             window.push(p);
         }
     }
-    // store.plays is already newest-first; window inherits that order.
     let total = window.len();
     let mut ix0 = 0usize;
     if let Some(cur) = cursor {
@@ -1157,12 +980,6 @@ pub fn store_page(
     (items, next, total)
 }
 
-/// Import Extended-history rows into the local store. Merges with
-/// dedupe into the normalized tracks+plays, records the batch name for
-/// the honesty note, and returns the per-file tallies. `batch` names
-/// the import (usually the file name); repeats of a known batch still
-/// merge but are not renamed. Never trims: 350k-row lifetimes grow
-/// trim-free (compact rows ≈16B each).
 #[tauri::command]
 pub fn import_history(
     app: AppHandle,
@@ -1185,13 +1002,6 @@ pub fn import_history(
     Ok(counts)
 }
 
-/// Per-range aggregates over the FULL normalized store (stats.fm
-/// parity: skipped-long counts; only `ms<30000`/podcast/invalid drop).
-/// `start` None means lifetime. Future stamps drop as clock skew.
-/// Returns counts/minutes/hours/tracks/artists/albums plus 24 clocks,
-/// peak hour, and top-50 stream-weighted artist ranks, so the pane
-/// renders stats/clocks/genres without holding the full play array.
-/// Single Rust derivation site (mirrors TS `deriveStats` etc.).
 #[tauri::command]
 pub fn get_history_stats(
     app: AppHandle,
@@ -1228,11 +1038,6 @@ pub fn get_history_plays(app: AppHandle) -> Result<Value, String> {
     }))
 }
 
-/// Paged play rows for lists. The pane holds only the current page
-/// (default 100 rows) plus aggregates — never the full array — so
-/// render nodes stay ≤~1k on 350k-row lifetimes. `cursor` is the
-/// `uri@playedAt` key of the previous page's last row (null = first
-/// page). Returns `{ items, nextCursor, total }`.
 #[tauri::command]
 pub fn get_history_page(
     app: AppHandle,
@@ -1254,12 +1059,6 @@ pub fn get_history_page(
     }))
 }
 
-/// Read a user-picked history file in Rust so the frontend needs no
-/// fs-read scope outside `$APPLOCALDATA`. The dialog pick stays in
-/// the frontend; only the bytes come through here. Files over
-/// `HISTORY_IMPORT_MAX_BYTES` are refused before reading so one dump
-/// never OOMs the app; the frontend surfaces the refusal as a
-/// per-file note and continues with the rest.
 #[tauri::command]
 pub fn read_history_file(path: String) -> Result<String, String> {
     let p = path.trim().to_string();
@@ -1284,9 +1083,6 @@ pub fn read_history_file(path: String) -> Result<String, String> {
     Ok(text)
 }
 
-/// Allowlist for stored `source` values. Anything outside the two
-/// known origins reads back as `api` so a hand-edited store can never
-/// invent a third provenance.
 fn normalize_source(raw: Option<&str>) -> &'static str {
     match raw.map(str::trim) {
         Some("imported") => "imported",
@@ -1294,8 +1090,6 @@ fn normalize_source(raw: Option<&str>) -> &'static str {
     }
 }
 
-/// Merge helper for `imported_ranges`: unions two batches without
-/// repeats, preserving first-seen order.
 fn union_ranges(base: &[String], extra: &[String]) -> Vec<String> {
     let mut seen: HashSet<&str> = HashSet::new();
     let mut out: Vec<String> = Vec::new();
@@ -1327,9 +1121,9 @@ mod tests {
 
     static TEST_DIRS: AtomicU64 = AtomicU64::new(0);
 
-    const T1: i64 = 1719792000000; // 2024-07-01T00:00:00Z
-    const T2: i64 = 1719795600000; // 2024-07-01T01:00:00Z
-    const NOW: i64 = 1719802800000; // 2024-07-01T03:00:00Z
+    const T1: i64 = 1719792000000;
+    const T2: i64 = 1719795600000;
+    const NOW: i64 = 1719802800000;
 
     fn test_dir(name: &str) -> PathBuf {
         let n = TEST_DIRS.fetch_add(1, Ordering::SeqCst);
@@ -1399,15 +1193,12 @@ mod tests {
         assert_eq!(HISTORY_STORE_VERSION, 2);
         assert_eq!(HISTORY_STORE_VERSION_V1, 1);
         assert_eq!(HISTORY_IMPORT_MAX_BYTES, 25 * 1024 * 1024);
-        // Legacy cap export stays for compat but nothing trims: lifetime
-        // truth is preserved and the UI pages (HISTORY_PAGE_LIMIT).
         assert_eq!(HISTORY_STORE_CAP, 50_000);
         assert_eq!(HISTORY_PAGE_LIMIT, 100);
     }
 
     #[test]
     fn allowlist_ignores_unknown_fields() {
-        // `mystery_future_field` must not leak into the row or fail it.
         let (plays, counts) = import_parse(&[endsong("spotify:track:aaa", 200000)], NOW);
         assert_eq!(counts.kept, 1);
         assert_eq!(plays[0].uri, "spotify:track:aaa");
@@ -1418,8 +1209,6 @@ mod tests {
 
     #[test]
     fn import_counts_drops_by_bucket() {
-        // Skipped-long + fwdbtn-long now COUNT (stats.fm parity); only
-        // short/podcast/no-uri/dupe/invalid drop.
         let rows = vec![
             endsong("spotify:track:keep", 200000),
             endsong("spotify:track:short", 29999),
@@ -1465,13 +1254,9 @@ mod tests {
         ];
         let (plays, counts) = import_parse(&rows, NOW);
         assert_eq!(counts.total, 10);
-        // keep + fwd-long + skipped-long + exact = 4 (keep dupe drops).
         assert_eq!(counts.kept, 4);
-        // short + skipped-short = 2.
         assert_eq!(counts.dropped_short, 2);
-        // No rows land in skipped: long-skips are kept.
         assert_eq!(counts.dropped_skipped, 0);
-        // empty uri + podcast episode = 2.
         assert_eq!(counts.dropped_no_uri, 2);
         assert_eq!(counts.dropped_duplicate, 1);
         assert_eq!(counts.dropped_invalid, 1);
@@ -1506,9 +1291,6 @@ mod tests {
 
     #[test]
     fn enriched_rows_keep_genres_through_the_store() {
-        // Ingest keeps a supplied genres key (normalized); rows without one
-        // stay empty; the compact store roundtrip carries the tags on the
-        // track dict so the frontend can still count them.
         let mut tagged = endsong("spotify:track:rock-1", 200000);
         tagged["genres"] = json!(["Rock", "indie", "rock", " ", 42]);
         let (plays, counts) = import_parse(&[tagged, endsong("spotify:track:plain", 200000)], NOW);
@@ -1533,11 +1315,6 @@ mod tests {
 
     #[test]
     fn later_play_unions_genres_into_track_metadata() {
-        // A later play (new timestamp) of the same track carrying genres
-        // enriches the existing track dict entry instead of duplicating
-        // it. This is not a re-import: an exact `uri@playedAt` duplicate
-        // is dropped before the union runs, so only a new play reaches
-        // it.
         let (first, _) = import_parse(&[endsong("spotify:track:a", 200000)], NOW);
         let mut store = HistoryStore::default();
         store_insert(&mut store, &first);
@@ -1552,7 +1329,6 @@ mod tests {
         assert_eq!(store.tracks.len(), 1);
         assert_eq!(store.plays.len(), 2);
         assert_eq!(store.tracks[0].genres, vec!["rock".to_string()]);
-        // Both plays share the track dict entry, so both reads carry the tag.
         let back = store_plays(&store);
         assert_eq!(back.len(), 2);
         assert!(back.iter().all(|p| p.genres == vec!["rock".to_string()]));
@@ -1560,9 +1336,6 @@ mod tests {
 
     #[test]
     fn genre_keys_are_the_same_in_both_parsers() {
-        // `genres`, `genre` and `Genre` are the contract with TS
-        // `genreValue`; an enriched row must keep its tags whichever side
-        // reads it, so both Rust parsers take all three.
         for key in ["genres", "genre", "Genre"] {
             let mut export_row = row_at(
                 "spotify:track:k",
@@ -1610,10 +1383,6 @@ mod tests {
 
     #[test]
     fn null_genres_falls_through_to_next_key() {
-        // TS `genreValue` reads `genres ?? genre ?? Genre`. A null, empty
-        // array, blank string, or non-string value counts as absent and
-        // must not shadow the next key; both Rust entry points share
-        // `genres_of`.
         for absent in [Value::Null, json!([]), json!(""), json!(42), json!({})] {
             let mut export_row = row_at(
                 "spotify:track:fallthrough",
@@ -1660,8 +1429,6 @@ mod tests {
 
     #[test]
     fn multi_file_rows_dedupe_in_one_parse() {
-        // Three picked files concatenated into one import_history call:
-        // the shared row repeats across files and counts once.
         let shared = endsong("spotify:track:shared", 200000);
         let mut file_a = vec![shared.clone()];
         file_a.push(endsong("spotify:track:only-a", 200000));
@@ -1700,7 +1467,6 @@ mod tests {
 
     #[test]
     fn merge_grows_trim_free_newest_first() {
-        // The 50k cap is gone: 50,500 rows stay 50,500 (lifetime truth).
         let base: Vec<HistoryPlay> = (0..HISTORY_STORE_CAP + 500).map(|i| seq_play(i, T1)).collect();
         let out = merge_dedupe(&base, &[]);
         assert_eq!(out.len(), HISTORY_STORE_CAP + 500);
@@ -1723,16 +1489,13 @@ mod tests {
         let plays = vec![play("spotify:track:a", T1), play("spotify:track:b", T2)];
         let mut store = HistoryStore::default();
         store_insert(&mut store, &plays);
-        // Two distinct URIs -> two track dict entries, two compact rows.
         assert_eq!(store.tracks.len(), 2);
         assert_eq!(store.plays.len(), 2);
         let back = store_plays(&store);
         assert_eq!(back.len(), 2);
         assert_eq!(back[0].uri, "spotify:track:b");
-        // Re-insert is idempotent (uri@playedAt dedupe).
         store_insert(&mut store, &plays);
         assert_eq!(store.plays.len(), 2);
-        // Compact rows carry no duplicated strings per row.
         for c in &store.plays {
             let _ = c.track;
             let _ = c.played_at;
@@ -1743,11 +1506,6 @@ mod tests {
 
     #[test]
     fn compact_stores_heard_time_not_track_length() {
-        // A live partial listen reports heard time, never the full track
-        // length: the frontend sends `Math.round(heard)` with the real
-        // `durationMs` (src/App.tsx:765,793). Storing
-        // `max(msPlayed, durationMs)` turned 30s of a 240s track into a
-        // full 240s stream and counted it as 4 minutes.
         let mut partial = play("spotify:track:partial", T1);
         partial.ms_played = 30_000;
         partial.duration_ms = 240_000;
@@ -1766,7 +1524,6 @@ mod tests {
             "30s of a 240s track must count as 1 minute, not 4"
         );
 
-        // A full listen still stores the full length.
         let mut full = play("spotify:track:full", T2);
         full.ms_played = 240_000;
         full.duration_ms = 240_000;
@@ -1774,7 +1531,6 @@ mod tests {
         assert_eq!(store_append(&mut store, &full, NOW), AppendReason::Appended);
         assert_eq!(store.plays[0].ms, 240_000);
 
-        // Unknown track length: heard time is left alone.
         let mut unknown_len = play("spotify:track:unknown-len", T1);
         unknown_len.ms_played = 45_000;
         unknown_len.duration_ms = 0;
@@ -1785,8 +1541,6 @@ mod tests {
         );
         assert_eq!(store.plays[0].ms, 45_000);
 
-        // No heard time stays 0 instead of borrowing the track length, so
-        // the existing 30s counted floor drops it.
         let mut silent = play("spotify:track:silent", T1);
         silent.ms_played = 0;
         silent.duration_ms = 240_000;
@@ -1808,7 +1562,6 @@ mod tests {
 
     #[test]
     fn aggregates_mirror_ts_semantics() {
-        // 3 countable rows (one skipped-long), 1 short, 1 podcast.
         let rows = vec![
             endsong("spotify:track:t1", 200000),
             json!({
@@ -1846,21 +1599,11 @@ mod tests {
         store_insert(&mut store, &plays);
         let agg = store_aggregates(&store, None, NOW);
         assert_eq!(agg["total"], 3);
-        // The minute rounding rule is pinned by
-        // `minutes_round_half_up_like_the_ts_derivation`; this test covers
-        // the aggregate shape around it and pins the emitter's call site.
         assert_eq!(agg["hours"], 0);
         assert_eq!(agg["uniqueTracks"], 3);
-        // Band, Band B, Band C -> 3 artists; Album + Album B -> 2 albums.
         assert_eq!(agg["uniqueArtists"], 3);
         assert_eq!(agg["uniqueAlbums"], 2);
         assert_eq!(agg["clocks"].as_array().unwrap().len(), 24);
-        // Wiring pin: `store_aggregates` must emit the rounded total, not a
-        // bare `ms / 60000`. Totals straddle the 7.5-minute boundary:
-        // 449_999 ms is 7.49998 min -> 7 (a ceiling would emit 8), and
-        // 450_001 ms is 7.50002 min -> 8 (truncation would emit 7). The
-        // expectations are literals, so a regression at the emitter's call
-        // site cannot pass by consulting `minutes_of`.
         let boundary_minutes = |parts: [i64; 3]| {
             let plays: Vec<HistoryPlay> = parts
                 .iter()
@@ -1885,12 +1628,6 @@ mod tests {
 
     #[test]
     fn clocks_bucket_in_local_timezone() {
-        // Rust clocks must mirror TS `new Date(playedAt).getHours()`
-        // (Windows local time), not UTC. Oracle: resolve the machine's
-        // offset with chrono's timezone database, then apply it to the
-        // fixed instant with integer math. This shares no code with
-        // `local_offset_secs`/`local_hour`, so a revert to UTC cannot
-        // pass by agreeing with itself.
         use chrono::{Offset as _, TimeZone as _};
 
         fn independent_local_hour(at: i64) -> (usize, i32) {
@@ -1906,13 +1643,9 @@ mod tests {
             (hour, offset)
         }
 
-        // Two fixed instants an hour apart must land in different buckets,
-        // so a constant-returning implementation fails.
         let (expected_t1, offset_t1) = independent_local_hour(T1);
         let (expected_t2, offset_t2) = independent_local_hour(T2);
         assert_ne!(expected_t1, expected_t2);
-        // Off UTC, the expected bucket must also differ from the UTC bucket,
-        // which is where a reverted `getUTCHours` implementation lands.
         if offset_t1 != 0 {
             assert_ne!(expected_t1, T1.div_euclid(3_600_000).rem_euclid(24) as usize);
         }
@@ -1944,14 +1677,10 @@ mod tests {
 
     #[test]
     fn local_hour_applies_the_offset_not_utc() {
-        // Pure mapping, so it holds on a UTC CI box: an implementation that
-        // ignored the offset could not pass these. T1 is 00:00Z.
         assert_eq!(local_hour(T1, 0), 0);
         assert_eq!(local_hour(T1, 8 * 3600), 8);
         assert_eq!(local_hour(T1, -5 * 3600), 19);
-        // Half-hour zone: 05:30 local sits in the 05:00 bucket.
         assert_eq!(local_hour(T1, 19_800), 5);
-        // Pre-epoch stamps wrap instead of going negative.
         assert_eq!(local_hour(-3_600_000, 0), 23);
         assert_eq!(local_hour(-3_600_000, 3600), 0);
     }
@@ -1971,7 +1700,6 @@ mod tests {
         let (p3, cur3, _) = store_page(&store, None, NOW, cur2.as_deref(), 100);
         assert_eq!(p3.len(), 50);
         assert_eq!(cur3, None);
-        // No overlap across pages (cursor dedupe).
         let k1: HashSet<String> = p1.iter().map(|p| play_key(&p.uri, p.played_at)).collect();
         for p in p2.iter().chain(p3.iter()) {
             assert!(!k1.contains(&play_key(&p.uri, p.played_at)));
@@ -1980,10 +1708,6 @@ mod tests {
 
     #[test]
     fn scale_grows_trim_free_with_correct_aggregates() {
-        // 60k rows over 1k tracks: trim-free growth + aggregate truth.
-        // (The 350k-row production import is the same code path; this
-        // sized-down gauntlet keeps CI under a few seconds while proving
-        // no cap evicts and heap stays compact dict+u32 rows.)
         let n = 60_000usize;
         let mut plays: Vec<HistoryPlay> = Vec::with_capacity(n);
         for i in 0..n {
@@ -2006,7 +1730,6 @@ mod tests {
         }
         let mut store = HistoryStore::default();
         store_insert(&mut store, &plays);
-        // No trim: newest-first head is the last row; dict has 1k tracks.
         assert_eq!(store.plays.len(), n);
         assert_eq!(store.tracks.len(), 1000);
         let agg = store_aggregates(&store, None, T1 + (n as i64) * 1000 + 1000);
@@ -2025,7 +1748,6 @@ mod tests {
         short.ms_played = 10000;
         short.duration_ms = 10000;
         assert_eq!(append_listen(&base, &short, NOW).1, AppendReason::Short);
-        // Skipped-long now APPENDS (parity); skipped-short refuses as Short.
         let mut skipped_long = play("spotify:track:new", T2);
         skipped_long.skipped = true;
         assert_eq!(append_listen(&base, &skipped_long, NOW).1, AppendReason::Appended);
@@ -2050,7 +1772,6 @@ mod tests {
         assert_eq!(reason, AppendReason::Appended);
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].uri, "spotify:track:new");
-        // O(1)-ish dedupe probe agrees with the scan path.
         let idx = build_play_index(&base);
         assert!(idx.contains(&play_key("spotify:track:a", T1)));
         assert!(!idx.contains(&play_key("spotify:track:new", T2)));
@@ -2058,7 +1779,6 @@ mod tests {
 
     #[test]
     fn append_on_large_store_grows_without_evicting() {
-        // No cap: a full-ish store admits the new row and keeps the tail.
         let base: Vec<HistoryPlay> = (0..1000).map(|i| seq_play(i, NOW - 1000 * 1000)).collect();
         let mut fresh = seq_play(9999, NOW - 1000 * 1000);
         fresh.uri = "spotify:track:newest".to_string();
@@ -2069,7 +1789,6 @@ mod tests {
         assert_eq!(out.len(), 1001);
         assert_eq!(out[0].uri, "spotify:track:newest");
         assert!(out.iter().any(|p| p.uri == "spotify:track:seq-000000"));
-        // Normalized path agrees.
         let mut store = HistoryStore::default();
         store_insert(&mut store, &base);
         let r = store_append(&mut store, &fresh, NOW);
@@ -2132,7 +1851,6 @@ mod tests {
         assert_eq!(back.plays.len(), 1);
         let flat = store_plays(&back);
         assert_eq!(flat[0].uri, "spotify:track:a");
-        // Primary is healed in place.
         assert!(read_json_guarded(&path, |t| {
             serde_json::from_str::<HistoryStore>(t).is_ok()
         })
@@ -2194,7 +1912,6 @@ mod tests {
         assert_eq!(all.len(), uniq.len());
     }
 
-    /// One endsong row with explicit album/artist and a chosen stamp.
     fn row_at(uri: &str, album: &str, artist: &str, ms: i64, ts: &str) -> Value {
         json!({
             "ts": ts,
@@ -2206,9 +1923,6 @@ mod tests {
         })
     }
 
-    /// A live-recents append: the shape `append_listen_cmd` receives from
-    /// the Profile pane. Carries no album, because `parseRecentPlays`
-    /// never had one. This is the row that poisons a track dict entry.
     fn recents_row(uri: &str, ms: i64, ts: i64) -> Value {
         json!({
             "uri": uri,
@@ -2222,21 +1936,12 @@ mod tests {
         })
     }
 
-    /// The shipped fixture from the count-parity repro: a live recents
-    /// append lands first and creates the track dict entry with no album,
-    /// then the same track arrives again inside an Extended-history import
-    /// that does carry the album name. Edge cases ride along: a sub-30s
-    /// preview, an exact `uri@playedAt` repeat, a podcast episode, an
-    /// unknown-artist row, and a second calendar day.
     fn count_parity_fixture() -> Vec<Value> {
         vec![
             recents_row("spotify:track:a", 200000, T2),
             row_at("spotify:track:a", "Album One", "Band", 200000, "2024-07-01T00:00:00Z"),
-            // Same uri, same stamp as the import row above: one listen.
             row_at("spotify:track:a", "Album One", "Band", 200000, "2024-07-01T00:00:00Z"),
-            // Sub-30s preview: never counts, so its album stays invisible.
             row_at("spotify:track:b", "Preview Only", "Band", 29999, "2024-07-01T00:05:00Z"),
-            // Podcast episode: never counts (not a track uri).
             json!({
                 "ts": "2024-07-01T00:06:00Z",
                 "ms_played": 200000,
@@ -2249,10 +1954,6 @@ mod tests {
         ]
     }
 
-    /// What the fixture itself attributes, counted straight off the rows:
-    /// the 30s floor plus the track-uri gate, then distinct names. This is
-    /// the number the overlay owes the user, so the store must reproduce
-    /// it exactly rather than losing names to the track dict.
     fn fixture_truth_albums(rows: &[Value]) -> usize {
         let mut set: HashSet<String> = HashSet::new();
         for r in rows {
@@ -2271,7 +1972,6 @@ mod tests {
 
     #[test]
     fn aggregates_never_lose_albums_the_store_rows_carry() {
-        // Live recents create the track dict entry first, with no album.
         let recent_plays: Vec<HistoryPlay> = {
             let rows = vec![
                 recents_row("spotify:track:a", 200000, T2),
@@ -2302,15 +2002,8 @@ mod tests {
         assert_eq!(recent_plays.len(), 2);
 
         let fixture = count_parity_fixture();
-        // The fixture's last two rows land on 2024-07-02, so this test needs
-        // a `now` past its second calendar day. The module-level NOW stops at
-        // 2024-07-01T03:00 and would drop both as future rows (clock skew),
-        // hiding the album backfill this test exists to pin.
-        let fixture_now = 1719964800000; // 2024-07-03T00:00:00Z
+        let fixture_now = 1719964800000;
         let (plays, counts) = import_parse(&fixture, fixture_now);
-        // 8 rows: 2 recents-shaped + 1 exact dupe + preview + podcast + 3
-        // more. The recents rows are parseable export rows too, so kept = 5,
-        // and the 2 rows seeded from `recents_row` dedupe against them.
         assert_eq!(counts.total, fixture.len());
         assert_eq!(counts.dropped_short, 1);
         assert_eq!(counts.dropped_no_uri, 1);
@@ -2329,8 +2022,6 @@ mod tests {
             agg["total"], counts.kept
         );
         assert_eq!(agg["total"], 5);
-        // Album One/Three are on tracks whose dict entry predates the
-        // import, so this is where a uri-keyed dict loses names.
         assert_eq!(
             got_albums, truth_albums,
             "store dropped albums the rows carry"
@@ -2340,8 +2031,6 @@ mod tests {
 
     #[test]
     fn statsfm_parity_credits_performers_not_the_album_label() {
-        // A compilation credits one album label to every track, so counting
-        // that label would collapse many performing artists into one name.
         let rows = vec![
             json!({
                 "ts": "2024-07-01T01:00:00Z",
@@ -2409,8 +2098,6 @@ mod tests {
 
     #[test]
     fn minutes_round_half_up_like_the_ts_derivation() {
-        // 90s is 1.5 minutes: round-half-up gives 2, the old truncating
-        // `/60000` gave 1 and disagreed with `deriveStats` by a minute.
         assert_eq!(minutes_of(90_000), 2);
         assert_eq!(minutes_of(89_999), 1);
         assert_eq!(minutes_of(0), 0);
@@ -2444,7 +2131,6 @@ mod tests {
         assert_eq!(agg["uniqueTracks"].as_u64(), Some(2));
         assert_eq!(agg["uniqueArtists"].as_u64(), Some(1));
         assert_eq!(agg["uniqueAlbums"].as_u64(), Some(1));
-        // The ranking keeps one display spelling for the folded key.
         let ranks = agg["artistRanks"].as_array().unwrap();
         assert_eq!(ranks.len(), 1);
         assert_eq!(ranks[0]["streams"].as_u64(), Some(2));
@@ -2479,7 +2165,6 @@ mod tests {
         assert_eq!(store.tracks.len(), 1);
         assert_eq!(store.tracks[0].album, "Album One");
         assert_eq!(store.tracks[0].artists, "Band");
-        // Backfill is one-way: a later row never rewrites stored truth.
         assert_eq!(store_plays(&store).len(), 2);
     }
 }

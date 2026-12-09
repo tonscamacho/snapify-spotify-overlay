@@ -22,10 +22,6 @@ export function switchView(s: BrowseState, view: BrowseState["view"]): BrowseSta
   return { ...s, view, stack: [] };
 }
 
-/** Reconnect prompt, and only for errors that actually name a missing
- *  scope. Anything else returns null so the caller surfaces Spotify's
- *  real message: a generic 403 (Restriction violated, gateway quirks)
- *  must never send the user on a pointless re-login loop. */
 export function scopeHint(m: string): string | null {
   const missing =
     /missing permission "([^"]+)"/i.exec(m) ??
@@ -310,10 +306,6 @@ export function parseArtistDetail(
   if (!artist || typeof artist !== "object") return null;
   const o = artist as Record<string, unknown>;
   if (typeof o["id"] !== "string") return null;
-  // Dropped GET /artists/{id}/top-tracks. Replaced with albums strip +
-  // search fallback. Top tracks now come from the search-derived backfill
-  // when the caller supplies it (see BrowsePane artist detail); without it
-  // the strip stays honestly empty instead of guessing.
   void related;
   const al = (albums as Record<string, unknown> | null) ?? {};
   const alList = Array.isArray(al["items"]) ? (al["items"] as Array<Record<string, unknown>>) : [];
@@ -331,9 +323,6 @@ export function parseArtistDetail(
   };
 }
 
-/** Search parser. `offset` pages into each bucket's raw items with a window
- *  of SEARCH_PAGE (10), matching the backend limit clamp: page N fetches
- *  offset N*10 and the caller merges bucket windows across pages. */
 export const SEARCH_PAGE = 10;
 
 export function parseSearch(raw: unknown, offset = 0): SearchResults {
@@ -395,8 +384,6 @@ export function parseUserProfile(raw: unknown): UserProfile | null {
   if (!raw || typeof raw !== "object") return null;
   const o = raw as Record<string, unknown>;
   if (typeof o["id"] !== "string") return null;
-  // Users self only. Dropped GET /users/{id}; use account_id for linking.
-  // Stale followers/product fields are not read.
   return {
     id: o["id"] as string,
     name:

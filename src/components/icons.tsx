@@ -1,13 +1,5 @@
 import type { ReactNode } from "react";
 
-// In-app glyphs mirror `icon pack/svg/ui/` (viewBox 0 0 24, stroke 1.8,
-// round caps): PlayIcon<->play.svg, PauseIcon<->pause.svg, NextIcon<->next.svg,
-// PrevIcon<->prev.svg, ShuffleIcon<->shuffle.svg, RepeatIcon<->repeat.svg,
-// RepeatOneIcon<->repeat-1.svg, VolumeIcon<->volume.svg,
-// MicIcon<->lyrics-mic.svg, XIcon<->close.svg,
-// NoteIcon<->note.svg, RefreshIcon<->refresh.svg. Dock-only glyphs with no
-// pack counterpart: EyeIcon, EyeOffIcon, PencilIcon, CursorIcon, GearIcon,
-// UndoIcon, ThroughIcon. Keep paths in sync there.
 
 interface IconProps {
   size?: number;
@@ -143,7 +135,6 @@ export const RefreshIcon = (p: IconProps) => (
   </Base>
 );
 
-// Official Spotify Like glyph: plain plus, never a heart or check.
 export const LikePlusIcon = (p: IconProps) => (
   <Base {...p}>
     <path d="M12 5v14" />
@@ -177,8 +168,6 @@ export const OpenIcon = (p: IconProps) => (
   </Base>
 );
 
-// Dock-only glyphs: one distinct silhouette per dock control so no two
-// buttons share an icon. Same 24-grid stroke language as above.
 
 export const EyeIcon = (p: IconProps) => (
   <Base {...p}>

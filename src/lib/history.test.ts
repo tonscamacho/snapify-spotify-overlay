@@ -18,10 +18,10 @@ import {
 import type { HistoryPlay } from "./history";
 import { deriveStats } from "./profile";
 
-const T1 = 1719792000000; // 2024-07-01T00:00:00.000Z
-const T2 = 1719795600000; // 2024-07-01T01:00:00.000Z
-const T3 = 1719799200000; // 2024-07-01T02:00:00.000Z
-const NOW = 1719802800000; // 2024-07-01T03:00:00.000Z
+const T1 = 1719792000000;
+const T2 = 1719795600000;
+const T3 = 1719799200000;
+const NOW = 1719802800000;
 
 function endsong(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -162,10 +162,8 @@ describe("parseExtendedHistory", () => {
   });
 
   it("keeps the import message math honest on stats.fm-scale proportions", () => {
-    // Synthetic 341182-row shape mirroring the wild report:
-    // old rule kept 191047; new rule keeps 191047 + 40561 skipped-long.
-    // Build a 1000-row miniature with the same bucket ratios and assert
-    // kept + dropped* == total plus the kept lift equals skipped-long.
+
+
     const rows: Record<string, unknown>[] = [];
     for (let i = 0; i < 560; i++) rows.push(endsong({ spotify_track_uri: `spotify:track:keep-${i}`, ts: new Date(T1 + i * 1000).toISOString(), ms_played: 200000 }));
     for (let i = 0; i < 319; i++) rows.push(endsong({ spotify_track_uri: `spotify:track:short-${i}`, ts: new Date(T1 + i * 1000).toISOString(), ms_played: 10000 }));
@@ -354,9 +352,8 @@ describe("multi-file import merge", () => {
   it("tolerates a partial failure: one bad file still leaves the good rows countable", () => {
     const good = [endsong({ spotify_track_uri: "spotify:track:good" })];
     const bad: unknown[] = [null, { ts: "not-a-date", ms_played: 200, spotify_track_uri: "spotify:track:x" }];
-    // The frontend skips unparseable files with a per-file note and
-    // imports the rest in one transaction; model that as good rows plus
-    // the bad file's rows tallied separately.
+
+
     const merged = parseExtendedHistory(good, NOW);
     const failed = parseExtendedHistory(bad, NOW);
     expect(merged.counts.kept).toBe(1);

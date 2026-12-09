@@ -1,5 +1,3 @@
-/** Update flow state. The pending plugin `Update` object itself lives in
- *  an App ref; this is the renderable subset the Settings row reads. */
 export type UpdateStatus =
   | { kind: "idle" }
   | { kind: "checking" }

@@ -1,18 +1,18 @@
 import { test, expect, type Page } from "@playwright/test";
 import { stubTauri, seedStorage } from "./tauri-mock";
 
-// Pastel + glass surface matrix (2.5.4 Track A): candy washes used to beat
-// the glass base (opaque, specificity 0,4,0 over 0,3,0), the glass tokens
-// stayed dark navy (fragmented dock/modal), browse had no wash at all,
-// and opaque inner surfaces (sticky headers, search, device well) covered
-// the blur. The fix adds warm-cream + per-pane tinted scrims at >=
-// (0,4,0) with translucent inner surfaces; solid pastel and
-// dark/light/sparkles stay pixel-identical.
+
+
+
+
+
+
+
 
 const THEMES = ["dark", "light", "sparkles", "pastel"] as const;
 const SURFACES = ["solid", "glass"] as const;
 
-// All five panes visible at once so every wash/scrim resolves in one DOM.
+
 const FULL_LAYOUT = {
   version: 3,
   preset: "custom",
@@ -79,10 +79,10 @@ test("pastel glass uses warm-cream scrim and tinted scrims, panes+dock+modal agr
     const a = alphaOf(bg!);
     expect(a).toBeGreaterThan(0.4);
     expect(a).toBeLessThan(0.85);
-    // The old dark-navy glass base must be gone everywhere.
+
     expect(bg!.replace(/\s+/g, "")).not.toContain("20,24,32");
   }
-  // Tinted twins of the solid candy washes: pink player, warm dock.
+
   const [pr, pg, pb] = rgbOf(player!);
   expect(pr).toBeGreaterThan(240);
   expect(pg).toBeGreaterThan(220);
@@ -91,13 +91,13 @@ test("pastel glass uses warm-cream scrim and tinted scrims, panes+dock+modal agr
   expect(dr).toBeGreaterThan(245);
   expect(dg).toBeGreaterThan(225);
   expect(db).toBeGreaterThan(190);
-  // Cocoa text stays legible over the light scrims.
+
   const titleColor = await page.evaluate(() => {
     const el = document.querySelector(".track-title") as HTMLElement | null;
     return el ? getComputedStyle(el).color : null;
   });
   expect(titleColor).toBe("rgb(68, 55, 40)");
-  // Modal agrees: warm translucent, never the dark scrim.
+
   await page.getByRole("button", { name: "Open settings" }).click();
   const modal = await bgOf(page, ".modal");
   expect(modal).not.toBeNull();
@@ -108,8 +108,8 @@ test("pastel glass uses warm-cream scrim and tinted scrims, panes+dock+modal agr
 
 test("pastel glass clears opaque overrides so the blur shows through", async ({ page }) => {
   await bootAt(page, "pastel", "glass");
-  // Every pastel-glass background rule carries >= (0,4,0): the five
-  // per-pane scrims plus dock plus modal must all be present.
+
+
   const selectors = await page.evaluate(() => {
     const found: string[] = [];
     for (const sheet of Array.from(document.styleSheets)) {
@@ -128,15 +128,15 @@ test("pastel glass clears opaque overrides so the blur shows through", async ({ 
   }
   expect(selectors.some((c) => c.includes(".dock"))).toBe(true);
   expect(selectors.some((c) => c.includes(".modal"))).toBe(true);
-  // Sticky headers ride a near-opaque frosted twin of their pane tint so
-  // scrolled lines slide under the bar instead of ghosting through text.
+
+
   const tabs = await bgOf(page, ".browse-tabs");
   expect(tabs).not.toBeNull();
   expect(alphaOf(tabs!)).toBeGreaterThan(0.8);
   const lyricsMeta = await bgOf(page, ".lyrics-meta");
   expect(lyricsMeta).not.toBeNull();
   expect(alphaOf(lyricsMeta!)).toBeGreaterThan(0.8);
-  // Search + device well turn translucent instead of opaque cream.
+
   await page.getByRole("button", { name: "Open settings" }).click();
   const well = await bgOf(page, ".settings-device");
   expect(well).not.toBeNull();
@@ -162,7 +162,7 @@ test("dark, light, and sparkles stay intact", async ({ page }) => {
   expect(await bgOf(page, 'section[data-pane="player"]')).toBe("rgb(255, 255, 255)");
   await bootAt(page, "sparkles", "solid");
   expect(await bgOf(page, 'section[data-pane="player"]')).toBe("rgb(11, 19, 48)");
-  // No pastel pink leaks into the other presets.
+
   for (const theme of ["dark", "light", "sparkles"] as const) {
     await bootAt(page, theme, "solid");
     expect(await bgOf(page, 'section[data-pane="player"]')).not.toBe("rgb(252, 238, 241)");

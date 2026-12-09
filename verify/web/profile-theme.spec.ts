@@ -1,7 +1,7 @@
-// Profile theme matrix (Batch 2): the profile pane holds the overlay chrome
-// invariants across every theme x surface (transparent root, clipped pane
-// backgrounds, one scrollport) and stays compact-clean at its minimum size.
-// The range menu floats with a capped height and keeps the halo.
+
+
+
+
 import { test, expect, type Page } from "@playwright/test";
 import { stubTauri, seedStorage } from "./tauri-mock";
 import { PROFILE_ME_NAME } from "./fixtures";
@@ -34,22 +34,22 @@ test("profile holds chrome invariants across every theme x surface", async ({ pa
     for (const surface of SURFACES) {
       const profile = await bootProfileAt(page, theme, surface);
 
-      // Transparent root: no fullscreen wash in any theme/surface.
+
       expect(
         await page.locator(".app").evaluate((el) => getComputedStyle(el).backgroundColor),
       ).toBe("rgba(0, 0, 0, 0)");
-      // Pane backgrounds stay clipped inside the radius (halo invariant).
+
       expect(await profile.evaluate((el) => getComputedStyle(el).backgroundClip)).toBe(
         "padding-box",
       );
-      // Range menu keeps the halo too.
+
       expect(
         await profile.locator(".range-listbox").evaluate((el) => getComputedStyle(el).backgroundClip),
       ).toBe("padding-box");
 
-      // Single scroller: the pane body owns the scrollport; tiles, genre
-      // chips, clock dials, and tops lists add no nested one. The floating
-      // range listbox is the one permitted nested scroller.
+
+
+
       const nested = await profile.evaluate((el) => {
         const out: string[] = [];
         for (const n of Array.from(el.querySelectorAll("*"))) {
@@ -65,7 +65,7 @@ test("profile holds chrome invariants across every theme x surface", async ({ pa
       });
       expect(nested).toEqual([]);
 
-      // Range menu contract holds in every theme.
+
       await expect(profile.locator(".range-menu")).toBeVisible();
       await expect(profile.locator("#profile-range-label")).toContainText("Timeframe");
       await expect(profile.locator(".range-btn")).toContainText("4 weeks");
@@ -90,11 +90,11 @@ test("profile at its minimum size flags compact and keeps the header", async ({ 
   await page.goto("/");
   const profile = page.locator('section[data-pane="profile"]');
   await expect(profile).toBeVisible();
-  // 320 < 360: below the compact width breakpoint.
+
   await expect(profile).toHaveAttribute("data-compact", "true");
   await expect(profile.locator(".detail-head .detail-title")).toContainText(PROFILE_ME_NAME);
   await expect(profile.getByText("Stats", { exact: true })).toBeVisible();
-  // 320px readable: the menu and tiles never force horizontal scroll.
+
   const overflow = await profile.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(2);
   await expect(profile.locator(".range-menu")).toBeVisible();

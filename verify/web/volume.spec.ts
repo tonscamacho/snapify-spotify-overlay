@@ -7,15 +7,15 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 
-// Repro for overlay playback blasting louder than the Spotify app: the
-// headless SDK device kept a fixed local gain that the volume slider never
-// touched, so only the server-side value moved while the room heard 80%.
+
+
+
 test("volume slider drives the overlay device gain", async ({ page }) => {
   const player = page.locator('section[data-pane="player"]');
   await expect(player.getByText(TRACK_NAME)).toBeVisible();
 
-  // Arm the headless device first: any later slider move must reach the
-  // local gain of the already-constructed player.
+
+
   await page.keyboard.press("p");
   await page.getByRole("button", { name: "Open settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });

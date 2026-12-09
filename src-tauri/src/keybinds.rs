@@ -47,9 +47,6 @@ pub const GLOBAL_ACTIONS: &[&str] = &[
 
 pub struct KeybindStore(pub Mutex<HashMap<String, String>>);
 
-/// Startup registration failures (busy/conflicting globals) collected in
-/// `register_shortcuts` so Settings can surface them instead of only
-/// logging to stderr.
 pub struct KeybindIssues(pub Mutex<Vec<String>>);
 
 pub fn default_map() -> HashMap<String, String> {
@@ -169,8 +166,6 @@ pub fn load_map(app: &AppHandle) -> HashMap<String, String> {
 fn save_map(app: &AppHandle, map: &HashMap<String, String>) {
     if let Some(path) = keybinds_path(app) {
         if let Ok(text) = serde_json::to_string(map) {
-            // Temp-file plus rename with one `.bak`; readers never see a
-            // half-written store even on kill mid-write.
             let _ = atomic_write_json(&path, &text);
         }
     }
