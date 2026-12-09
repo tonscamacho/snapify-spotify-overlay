@@ -12,7 +12,9 @@
     "test:unit": "vitest run src",
     "test:web": "playwright test -c playwright.config.ts",
     "test:web-real": "playwright test -c playwright.config.ts verify/web/real-spotify.spec.ts",
-    "verify": "npm run test --silent && npm run test:web --silent"
+    "verify": "npm run test --silent && npm run test:web --silent",
+    "check:versions": "node scripts/check-versions.mjs",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
@@ -27,6 +29,7 @@
   "devDependencies": {
     "@playwright/test": "^1.63.0",
     "@tauri-apps/cli": "^2",
+    "@types/node": "^22.20.7",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^6.0.2",

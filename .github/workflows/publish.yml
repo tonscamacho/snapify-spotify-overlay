@@ -39,14 +39,7 @@ jobs:
 
       - name: Check tag matches app version
         shell: pwsh
-        run: |
-          $tag = "${{ github.ref_name }}".TrimStart("v")
-          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $conf = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-          $cargo = (Select-String -Path src-tauri/Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches.Groups[1].Value
-          foreach ($v in @($pkg, $conf, $cargo)) {
-            if ($v -ne $tag) { throw "Tag v$tag disagrees with app version $v. Bump package.json, tauri.conf.json, and Cargo.toml first." }
-          }
+        run: node scripts/check-versions.mjs "${{ github.ref_name }}"
 
       - name: Build and publish
         uses: tauri-apps/tauri-action@v0

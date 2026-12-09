@@ -146,7 +146,7 @@ The MSI target needs the WiX toolset on the build machine. The NSIS target needs
 
 ## Ship an update
 
-1. Set the same version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and the `snapify-overlay` entry in `src-tauri/Cargo.lock`. CI refuses a tag that disagrees with any of them.
+1. Set the same version in every version source, then run `npm run check:versions`. The Publish workflow runs the same check against the tag and refuses a tag that disagrees.
 2. Commit, then tag and push: `git tag vX.Y.Z; git push origin vX.Y.Z`.
 3. The Publish workflow builds, signs, and opens a draft release. Review the assets, press Publish, and installed apps will offer the update through `latest.json`.
 
